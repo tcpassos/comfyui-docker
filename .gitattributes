@@ -1,0 +1,14 @@
+# Everything in this repo ends up inside a Linux image (or is read by Docker),
+# so keep LF in the working tree regardless of core.autocrlf. A CRLF shebang
+# ("#!/bin/bash\r") makes the container fail with
+# "exec /usr/local/bin/comfy-entrypoint failed: No such file or directory".
+* text=auto eol=lf
+
+# Explicit rules for files copied into the image / parsed by Docker.
+*.sh            text eol=lf
+*.conf          text eol=lf
+Dockerfile      text eol=lf
+Dockerfile.*    text eol=lf
+.dockerignore   text eol=lf
+
+*.log           -text
