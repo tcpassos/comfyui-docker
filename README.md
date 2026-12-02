@@ -18,7 +18,7 @@ All tags ship the same entrypoint, nginx setup, custom-node provisioning and pre
 
 The Sage compatibility matrix lives at [tcpassos/sage-wheels-linux](https://github.com/tcpassos/sage-wheels-linux#supported-matrix).
 
-A separate image, `tcpassos/easel-stack`, adds a chat (Open WebUI, llama-server and the easel MCP server) on top of this one. It is built from [`easel-stack/`](easel-stack/README.md) and does not change anything described here.
+A second image, `tcpassos/comfyui-cloud-chat`, is this one plus a chat that draws on the same ComfyUI (Open WebUI and a local LLM). It is built from [`chat/`](chat/README.md) and does not change anything described here.
 
 ## Layout
 

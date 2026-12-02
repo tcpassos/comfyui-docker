@@ -1,10 +1,10 @@
 # =============================================================================
-#  easel-stack: one pod with a chat that draws.
+#  comfyui-cloud-chat: comfyui-cloud plus a chat that draws.
 #    Open WebUI (chat) -> llama-server (vision LLM) -> easel (MCP) -> ComfyUI
 #  Built on comfyui-cloud, which already brings ComfyUI, nginx and provisioning.
 #
 #  Build:
-#    docker build -f easel-stack/Dockerfile -t tcpassos/easel-stack:<version> easel-stack
+#    docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:<version> chat
 #
 #  easel and mcp-danbooru are not in the image: the pod installs them from GitHub
 #  on boot, at EASEL_REF and DANBOORU_REF, into the volume (install-apps.sh). A

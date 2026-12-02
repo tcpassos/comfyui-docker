@@ -1,0 +1,168 @@
+# ComfyUI One-Click Deploy + Chat
+
+O template **ComfyUI One-Click Deploy** com um chat que desenha. O ComfyUI continua
+igual, na porta 8188. O chat fica na porta 8080: você descreve a cena em linguagem
+comum; o LLM escreve o prompt, gera a imagem no ComfyUI, confere a prévia e corrige o
+que saiu diferente.
+
+```
+navegador ── :8188 ──  ComfyUI
+navegador ── :8080 ──  chat (Open WebUI, com login) ──> LLM ──> ComfyUI
+                                                         ├──> tags e personagens do Danbooru
+                                                         └──> busca no Civitai (só leitura)
+```
+
+Imagem: `tcpassos/comfyui-cloud-chat:0.3.2`, construída sobre `tcpassos/comfyui-cloud`.
+
+## Como usar
+
+1. Escolha a senha do chat em `WEBUI_ADMIN_PASSWORD`.
+2. **Deploy** com uma GPU de 48 GB (veja abaixo).
+3. Espere ~5–6 minutos no primeiro boot (download do LLM e do modelo de imagem).
+4. Abra `https://<id do pod>-8080.proxy.runpod.net` e entre com `admin@easel.local` e a
+   senha que você escolheu.
+5. Peça uma imagem, ou clique numa das sugestões da tela inicial. Cada pedido leva de
+   1 a 5 minutos.
+
+## O que dá para pedir
+
+- Uma imagem, descrita em texto comum ou por tags.
+- Um personagem de anime ou jogo pelo nome.
+- Um LoRA ou outro modelo: "procure LoRAs de aquarela no Civitai e me mostre exemplos".
+  O chat mostra uma galeria e instala só o que você escolher.
+- Algo parecido com uma imagem do Civitai, colando o link dela.
+- Instalar um LoRA por link (`.safetensors` do Hugging Face ou do Civitai).
+
+## GPUs
+
+| | GPUs |
+|---|---|
+| **Recomendadas (48 GB)** | A40, RTX A6000, L40, L40S, RTX 6000 Ada, RTX PRO 5000 |
+| Funcionam, mas caras para isso | A100 80 GB, H100, RTX PRO 6000 |
+| No limite, não testada | RTX 5090 (32 GB) |
+| Não servem com o LLM padrão | placas de 24 GB ou menos |
+| Não suportadas | V100, RTX 20xx, T4 |
+
+Precisa de CUDA 13.0 ou mais nova no host. Uso medido numa A40: ~20 GB de VRAM para o
+LLM com 64k de contexto, até ~5 GB para o ComfyUI, ~29 tokens/s.
+
+## Portas
+
+| Porta | Serviço |
+|---|---|
+| `8080/http` | Chat (Open WebUI, com login) e imagens geradas |
+| `8188/http` | ComfyUI, como no template sem chat |
+
+O ComfyUI não tem senha, aqui e no template sem chat: quem tiver o endereço do pod
+consegue usá-lo. Para deixá-lo fechado, tire `8188/http` das portas do pod.
+
+## Variáveis de ambiente
+
+As do template sem chat valem igual: `CONFIG_URL`, `HF_TOKEN`, `CIVITAI_TOKEN`,
+`PUBLIC_KEY`. O chat acrescenta as de baixo, que o template já preenche.
+
+| Variável | No template | Para quê |
+|---|---|---|
+| `WEBUI_ADMIN_PASSWORD` | vazia | Senha do chat. Use um secret: `{{ RUNPOD_SECRET_<nome> }}`. Vazia, uma senha é gerada e salva em `/workspace/open-webui/admin-credentials.txt`. Só vale no primeiro boot de um volume novo |
+| `WEBUI_ADMIN_EMAIL` | `admin@easel.local` | Nome de login do chat |
+| `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Link direto do `.gguf` no Hugging Face. **Obrigatória**: sem ela o pod não sobe |
+| `LLM_SHA256` | hash desse modelo | Confere o arquivo. **Ao trocar `LLM_URL`, troque ou ponha `none`** |
+| `MMPROJ_URL`, `MMPROJ_SHA256` | projetor do mesmo repositório | Visão: sem ele o LLM não vê as prévias |
+| `LLM_CTX` | `65536` | Tamanho do contexto |
+| `LLM_EXTRA_ARGS` | `--no-reasoning-preserve -ctk q8_0 -ctv q8_0` | Flags extras do llama-server |
+| `CONFIG_URL` | config do Anima | Tudo o que o ComfyUI instala: modelos, LoRAs e nós (veja abaixo). **Obrigatória** num volume novo |
+| `HF_TOKEN`, `CIVITAI_TOKEN` | — | Para downloads restritos e para as buscas do chat (veja "Busca no Civitai"). Use secrets |
+
+A imagem não traz nenhum modelo escolhido: o LLM vem das variáveis acima e o modelo de
+imagem vem do config.
+
+### Trocar o LLM
+
+O modelo precisa ser GGUF, suportar chamada de ferramentas no template de chat e caber
+em ~42 GB junto com o contexto. Troque `LLM_URL` e `MMPROJ_URL`, e ponha `none` em
+`LLM_SHA256` (ou o hash do modelo novo). Sem projetor de visão, ponha `none` em
+`MMPROJ_URL`. O valor `none` existe porque o Runpod ignora um override vazio. Cada
+modelo novo precisa ser testado: o comportamento, inclusive as recusas, muda de um para
+outro.
+
+### Busca no Civitai
+
+Vem ligada, sem nada para configurar. O LLM só consegue ler: buscar modelos e imagens e
+abrir os dados de uma imagem. Ele não posta, não comenta e não baixa nada sozinho; o
+download é feito depois que você escolhe e confirma.
+
+- **Com `CIVITAI_TOKEN` no pod**, as buscas são feitas com a sua conta. O chat libera
+  só 7 das 55 ferramentas do Civitai, todas de leitura; mesmo assim, prefira uma chave
+  só de leitura.
+- **Sem a chave**, as buscas são anônimas.
+- **Para desligar:** no chat, Admin Panel > Settings > External Tools. A escolha fica
+  guardada no volume. Ali também há a busca no Hugging Face, que vem desligada.
+
+Servidores de ferramentas e skills que você mesmo adicionar pelo Open WebUI são
+mantidos entre os boots.
+
+### Modelos e LoRAs fixos com o comfyforge
+
+```bash
+npx --yes comfyforge@latest init --no-interactive \
+    --from https://raw.githubusercontent.com/tcpassos/easel/main/models/anima/comfyforge.json \
+    -o minha-config.json --model "loras=<link do LoRA>"
+npx --yes comfyforge@latest publish minha-config.json --json
+```
+
+Ponha o `url` retornado em `CONFIG_URL`, no lugar do valor do template. O pod instala
+só o que está no config: parta sempre da configuração do Anima, senão ele sobe sem o
+modelo de imagem. O link publicado **expira**: publique de novo antes do
+vencimento. Os LoRAs precisam ser feitos para o Anima.
+
+Para um LoRA avulso não é preciso nada disso: peça no chat.
+
+### Avançado: as peças por baixo do chat
+
+O chat usa dois programas pequenos, instalados do GitHub a cada boot: o **easel**, que
+transforma o pedido numa geração do ComfyUI, e o **mcp-danbooru**, que consulta tags e
+personagens. Você só mexe nisso para fixar uma versão ou trocar o modelo de imagem.
+
+| Variável | No template | Para quê |
+|---|---|---|
+| `EASEL_MODEL` | `anima` | Modelo de imagem com que o chat desenha. Os arquivos dele precisam estar no config |
+| `EASEL_REF`, `DANBOORU_REF` | uma tag ou commit | Versão do easel e do mcp-danbooru |
+
+O `CONFIG_URL` do template é
+`https://raw.githubusercontent.com/tcpassos/easel/<EASEL_REF>/models/anima/comfyforge.json`,
+na mesma versão de `EASEL_REF`.
+
+## Arquivos no volume (`/workspace`)
+
+```
+models/        LLM, projetor e modelos do ComfyUI (loras/, diffusion_models/, ...)
+apps/          easel e mcp-danbooru instalados (um por commit)
+easel/         gerações e imagens
+open-webui/    chats, usuários e configurações
+logs/          fetch, llama, easel, danbooru, open-webui, provision
+comfyforge-boot.log   instalação dos modelos do ComfyUI
+```
+
+## Parar ou encerrar
+
+- **Parar:** a GPU deixa de ser cobrada; o volume continua cobrado (tarifa de volume
+  parado). Para voltar, a GPU daquela máquina precisa estar livre.
+- **Encerrar:** tudo deixa de ser cobrado e o volume é apagado. Um pod novo a partir do
+  template volta em ~6 minutos, sem os chats antigos.
+
+## Problemas comuns
+
+| Sintoma | Onde olhar |
+|---|---|
+| A porta 8080 não abre | `/workspace/logs/provision.log` e `open-webui.log`. A porta só abre depois que o chat foi configurado |
+| O chat responde mas não gera imagem | `/workspace/logs/easel.log` e `comfyforge-boot.log` (modelo de imagem faltando?) |
+| O LLM não sobe | `/workspace/logs/fetch.log` (download ou hash) e `llama.log` (VRAM) |
+| O pod reinicia logo no início | Logs do pod: falta `LLM_URL`, falta `CONFIG_URL` num volume novo, `EASEL_MODEL` não existe nessa versão do easel, ou a instalação do easel falhou (`/workspace/logs/install.log`) |
+| Senha não funciona após trocar o secret | As variáveis de login só valem no primeiro boot; troque a senha pelo perfil do Open WebUI |
+
+## Limitações conhecidas
+
+- A recusa de conteúdo sexual com menores depende das instruções do chat; o LLM padrão
+  é abliterado e nem sempre recusa de forma firme. Não há bloqueio no código.
+- A conferência da prévia pelo LLM ajuda, mas não substitui olhar a imagem.
+- O LLM não tem acesso à internet além das buscas acima.

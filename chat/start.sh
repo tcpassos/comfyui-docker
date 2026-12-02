@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-#  easel-stack entrypoint. Starts, in the background:
+#  comfyui-cloud-chat entrypoint. Starts, in the background:
 #    1. the LLM download (parallel ranges, sha256) and then llama-server
 #    2. easel over HTTP (MCP for Open WebUI, signed image URLs)
 #    3. Open WebUI, then its one-time setup, and only then the public port
@@ -23,7 +23,7 @@ say() { echo -e "\e[35m[stack]\e[0m $*"; }
 # ----- The LLM is chosen by the template, not by the image ----------------------
 if [[ -z "${LLM_URL:-}" ]]; then
     say "LLM_URL is not set. Set it to the direct link of a .gguf file and start the"
-    say "pod again. A tested model is in easel-stack/presets/ of the comfyui-docker repo."
+    say "pod again. A tested model is in chat/presets/ of the comfyui-docker repo."
     exit 1
 fi
 
