@@ -5,7 +5,8 @@
   password saved to $OWUI_DATA/admin-credentials.txt) and then closes sign-up;
 - registers easel as an MCP tool server, with its bearer token;
 - creates or updates the "easel" model: the LLM plus easel's tools, native function
-  calling, vision on, and the generate-image skill as its system prompt.
+  calling, vision on, and the generate-image skill as its system prompt;
+- hides the bare LLM and makes "easel" the default model.
 """
 from __future__ import annotations
 
@@ -123,6 +124,25 @@ def upsert_model(token: str) -> None:
         print("[webui] model 'easel' updated", flush=True)
 
 
+def hide_base_model(token: str) -> None:
+    """Hide the bare LLM from the model list: without easel's tools it cannot draw."""
+    entry = {"id": LLM_ID, "name": LLM_ID, "base_model_id": None,
+             "meta": {"hidden": True}, "params": {}, "access_control": None, "is_active": True}
+    try:
+        call("/api/v1/models/create", entry, token)
+    except urllib.error.HTTPError:
+        call(f"/api/v1/models/model/update?id={LLM_ID}", entry, token)
+    print(f"[webui] model '{LLM_ID}' hidden", flush=True)
+
+
+def default_to_easel(token: str) -> None:
+    cfg = call("/api/v1/configs/models", token=token)
+    cfg["DEFAULT_MODELS"] = "easel"
+    cfg["MODEL_ORDER_LIST"] = ["easel"]
+    call("/api/v1/configs/models", cfg, token)
+    print("[webui] default model: easel", flush=True)
+
+
 def main() -> None:
     wait_ready()
     email, password = admin_credentials()
@@ -130,6 +150,8 @@ def main() -> None:
     close_signup(token)
     register_easel(token)
     upsert_model(token)
+    hide_base_model(token)
+    default_to_easel(token)
     print("[webui] ready", flush=True)
 
 
