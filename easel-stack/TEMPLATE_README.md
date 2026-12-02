@@ -10,15 +10,16 @@ Open WebUI ──MCP──> easel ──> ComfyUI (modelo de imagem Anima)
            └─MCP──> mcp-danbooru (tags e personagens do Danbooru)
 ```
 
-Imagem: `tcpassos/easel-stack:0.2.0`. O easel e o mcp-danbooru são instalados do GitHub a cada boot, na versão de `EASEL_REF` e `DANBOORU_REF` (padrão `main` e `master`): para atualizar, faça o push e reinicie o pod.
+Imagem: `tcpassos/easel-stack:0.3.0`. O easel e o mcp-danbooru são instalados do GitHub a cada boot, na versão de `EASEL_REF` e `DANBOORU_REF`: para atualizar, faça o push e reinicie o pod.
 
 ## Como usar
 
-1. **Deploy** com uma GPU de 48 GB (veja abaixo).
-2. Espere ~5–6 minutos no primeiro boot (download do LLM e do modelo de imagem).
-3. Abra `https://<id do pod>-8080.proxy.runpod.net`, entre com o e-mail e a senha dos
-   secrets `WEBUI_ADMIN_EMAIL` / `WEBUI_ADMIN_PASSWORD` e use o modelo **easel**.
-4. Peça uma imagem. Cada pedido leva de 1 a 5 minutos.
+1. Escolha a senha do chat em `WEBUI_ADMIN_PASSWORD`.
+2. **Deploy** com uma GPU de 48 GB (veja abaixo).
+3. Espere ~5–6 minutos no primeiro boot (download do LLM e do modelo de imagem).
+4. Abra `https://<id do pod>-8080.proxy.runpod.net`, entre com `admin@easel.local` e a
+   senha que você escolheu, e use o modelo **easel**.
+5. Peça uma imagem. Cada pedido leva de 1 a 5 minutos.
 
 ## GPUs
 
@@ -38,20 +39,32 @@ LLM com 64k de contexto, até ~5 GB para o ComfyUI, ~29 tokens/s.
 | Porta | Serviço |
 |---|---|
 | `8080/http` | Chat (Open WebUI, com login) e imagens geradas |
-| `8188/http` | Painel do ComfyUI. **Público e sem senha** enquanto o pod estiver ligado. Remova a porta se não precisar dele |
+
+O painel do ComfyUI (porta 8188) não tem senha e fica fechado neste template.
 
 ## Variáveis de ambiente
 
-| Variável | Padrão | Para quê |
+A imagem não traz nenhum modelo escolhido: o LLM e o modelo de imagem vêm das variáveis
+abaixo, que o template já preenche.
+
+| Variável | No template | Para quê |
 |---|---|---|
-| `WEBUI_ADMIN_EMAIL`, `WEBUI_ADMIN_PASSWORD` | gerados | Login do chat. Use secrets: `{{ RUNPOD_SECRET_<nome> }}`. Sem elas, uma senha é gerada e salva em `/workspace/open-webui/admin-credentials.txt`. Só valem no primeiro boot de um volume novo |
-| `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Link direto do `.gguf` no Hugging Face |
-| `LLM_SHA256` | hash do modelo padrão | Confere o arquivo. **Ao trocar `LLM_URL`, troque ou apague** |
+| `WEBUI_ADMIN_PASSWORD` | vazia | Senha do chat. Use um secret: `{{ RUNPOD_SECRET_<nome> }}`. Vazia, uma senha é gerada e salva em `/workspace/open-webui/admin-credentials.txt`. Só vale no primeiro boot de um volume novo |
+| `WEBUI_ADMIN_EMAIL` | `admin@easel.local` | Nome de login do chat |
+| `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Link direto do `.gguf` no Hugging Face. **Obrigatória**: sem ela o pod não sobe |
+| `LLM_SHA256` | hash desse modelo | Confere o arquivo. **Ao trocar `LLM_URL`, troque ou apague** |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | projetor do mesmo repositório | Visão: sem ele o LLM não vê as prévias |
 | `LLM_CTX` | `65536` | Tamanho do contexto |
 | `LLM_EXTRA_ARGS` | `--no-reasoning-preserve -ctk q8_0 -ctv q8_0` | Flags extras do llama-server |
-| `CONFIG_URL` | — | Configuração do comfyforge com modelos, LoRAs e nós do ComfyUI (veja abaixo) |
+| `CONFIG_URL` | config do Anima no repositório do easel | Tudo o que o ComfyUI instala: modelos, LoRAs e nós (veja abaixo). **Obrigatória** num volume novo |
+| `EASEL_MODEL` | `anima` | Pacote de modelo com que o chat desenha. Os arquivos dele precisam estar no config |
+| `EASEL_REF`, `DANBOORU_REF` | uma tag ou commit | Versão do easel e do mcp-danbooru |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | — | Para downloads restritos. Use secrets |
+
+Os valores do LLM são os de `easel-stack/presets/huihui-qwen3.8-27b-abliterated.env`.
+O `CONFIG_URL` do template é
+`https://raw.githubusercontent.com/tcpassos/easel/<EASEL_REF>/models/anima/comfyforge.json`,
+na mesma versão de `EASEL_REF`.
 
 ### Trocar o LLM
 
@@ -69,8 +82,9 @@ npx --yes comfyforge@latest init --no-interactive \
 npx --yes comfyforge@latest publish minha-config.json --json
 ```
 
-Ponha o `url` retornado em `CONFIG_URL`. Parta sempre da configuração do Anima, senão o
-pod sobe sem o modelo de imagem. O link publicado **expira**: publique de novo antes do
+Ponha o `url` retornado em `CONFIG_URL`, no lugar do valor do template. O pod instala
+só o que está no config: parta sempre da configuração do Anima, senão ele sobe sem o
+modelo de imagem. O link publicado **expira**: publique de novo antes do
 vencimento. Os LoRAs precisam ser feitos para o Anima.
 
 Para um LoRA avulso não é preciso nada disso: peça no chat para instalar pelo link
@@ -101,6 +115,7 @@ comfyforge-boot.log   instalação dos modelos do ComfyUI
 | A porta 8080 não abre | `/workspace/logs/provision.log` e `open-webui.log`. A porta só abre depois que o chat foi configurado |
 | O chat responde mas não gera imagem | `/workspace/logs/easel.log` e `comfyforge-boot.log` (modelo de imagem faltando?) |
 | O LLM não sobe | `/workspace/logs/fetch.log` (download ou hash) e `llama.log` (VRAM) |
+| O pod reinicia logo no início | Logs do pod: falta `LLM_URL`, falta `CONFIG_URL` num volume novo, `EASEL_MODEL` não existe nessa versão do easel, ou a instalação do easel falhou (`/workspace/logs/install.log`) |
 | Senha não funciona após trocar o secret | As variáveis de login só valem no primeiro boot; troque a senha pelo perfil do Open WebUI |
 
 ## Limitações conhecidas

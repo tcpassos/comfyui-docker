@@ -28,13 +28,45 @@ same commits takes about a second; without network, the installed version is use
 To ship a change to easel or mcp-danbooru: push it, then restart the pod (or create
 a new one). Rebuild the image only when the runtime changes. Pin the refs to a tag or
 a commit in the template to know exactly what every pod runs; leave them on `main` /
-`master` to follow the latest push.
+`master` to follow the latest push. When `EASEL_REF` is pinned, point `CONFIG_URL` at
+the model package's `comfyforge.json` of the same ref.
+
+## The image names no model
+
+The image is the runtime only. Two things are chosen outside it:
+
+- **The LLM** comes from the environment: `LLM_URL`, `MMPROJ_URL`, `LLM_SHA256`,
+  `LLM_CTX`, `LLM_EXTRA_ARGS`. Without `LLM_URL` the pod stops at boot with a message.
+  The model the stack was validated with is in
+  [`presets/huihui-qwen3.8-27b-abliterated.env`](presets/huihui-qwen3.8-27b-abliterated.env);
+  the Runpod template carries the same values.
+- **What ComfyUI installs** comes from the config, by the base image's rule:
+  `CONFIG_URL`, then `/workspace/config.json`, then a config baked into the image.
+  Without any of them the pod stops. The stack installs nothing on its own.
+
+easel draws with one model package, `EASEL_MODEL` (default `anima`). The config must
+install that package's files: each package ships them as
+`models/<name>/comfyforge.json` in the easel repository. The Runpod template sets
+`CONFIG_URL` to that file at the same ref as `EASEL_REF`, so a pod created straight
+from the template comes up with Anima. To add your own LoRAs and nodes, build a config
+with comfyforge starting from that file (`comfyforge init --from`) and use its URL
+instead.
 
 ## Build
 
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f easel-stack/Dockerfile -t tcpassos/easel-stack:0.2.0 easel-stack
+docker build -f easel-stack/Dockerfile -t tcpassos/easel-stack:0.3.0 easel-stack
+```
+
+Run it outside Runpod with the preset and a config:
+
+```bash
+docker run --gpus all -p 8080:8080 -v easel:/workspace \
+    --env-file easel-stack/presets/huihui-qwen3.8-27b-abliterated.env \
+    -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/easel/main/models/anima/comfyforge.json \
+    -e WEBUI_ADMIN_PASSWORD=<your password> \
+    tcpassos/easel-stack:0.3.0
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.1.0`), `CUDA_ARCHS` (default
@@ -52,20 +84,27 @@ Build args: `LLAMA_CPP_REF` (default `v1.1.0`), `CUDA_ARCHS` (default
 
 Open `https://<pod id>-8080.proxy.runpod.net`, sign in, pick the model **easel**.
 
-First boot downloads the LLM (~18 GB, ~2 min with parallel ranges) and the image
-model (~5 GB), then loads both. The public port opens only after Open WebUI has its
-admin account and the easel model, so nobody else can claim the first sign-up.
+First boot downloads the LLM (~18 GB with the preset, ~2 min with parallel ranges) and
+what the config lists (~5 GB for Anima), then loads both. The public port opens only
+after Open WebUI has its admin account and the easel model, so nobody else can claim
+the first sign-up.
+
+Do not expose 8188: ComfyUI has no login. The chat's password and tokens are not
+passed to ComfyUI's process, but they are on the same volume.
 
 ## Environment
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `WEBUI_ADMIN_EMAIL`, `WEBUI_ADMIN_PASSWORD` | generated | Admin login. Without them a password is generated and saved in `/workspace/open-webui/admin-credentials.txt`. Use a Runpod secret for the password |
-| `LLM_URL`, `LLM_SHA256` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | The GGUF to serve and its hash |
-| `MMPROJ_URL`, `MMPROJ_SHA256` | the same repo's `mmproj-model-bf16.gguf` | Vision projector. Empty = no vision (the LLM cannot look at the previews) |
-| `LLM_CTX` | `32768` | Context size |
+| `WEBUI_ADMIN_PASSWORD` | generated | The chat's password. Set it to know the login before the pod is up; use a Runpod secret. Without it a password is generated and saved in `/workspace/open-webui/admin-credentials.txt`. Only read on the first boot of a volume |
+| `WEBUI_ADMIN_EMAIL` | `admin@easel.local` | The chat's login name |
+| `LLM_URL` | none, **required** | Direct link to the GGUF to serve. See `presets/` |
+| `LLM_SHA256` | — | Hash of that file. Empty = not checked |
+| `MMPROJ_URL`, `MMPROJ_SHA256` | — | Vision projector. Empty = no vision (the LLM cannot look at the previews) |
+| `LLM_CTX` | `32768` | Context size (the preset uses `65536`) |
 | `LLM_EXTRA_ARGS` | — | More `llama-server` flags, e.g. `--reasoning-budget 512` |
-| `CONFIG_URL` | — | A comfyforge config for ComfyUI. Without it the image installs easel's default model (Anima) |
+| `CONFIG_URL` | none, **required on a new volume** | The comfyforge config for ComfyUI. It must include the files of the `EASEL_MODEL` package |
+| `EASEL_MODEL` | `anima` | The easel model package the chat draws with. An unknown name stops the boot and lists the ones available |
 | `HF_TOKEN` | — | For gated Hugging Face files |
 | `EASEL_RENDER_WAIT` | `90` | Seconds `render` waits before returning "running" |
 | `STACK_PORT` | `8080` | Public port |

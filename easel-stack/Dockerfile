@@ -74,12 +74,10 @@ COPY nginx-stack.conf /opt/easel-stack/nginx-stack.conf
 RUN chmod +x /usr/local/bin/easel-fetch-model /usr/local/bin/easel-provision-webui \
               /usr/local/bin/easel-stack-start /usr/local/bin/easel-install-apps
 
-# Defaults: the model validated on 2026-12-01 (see README.md in this folder).
-ENV LLM_URL=https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF/resolve/main/Huihui-Qwen3.8-27B-abliterated-UD-Q4_K_XL.gguf \
-    LLM_SHA256=ebbc66b45cf36bf47dc052d560337ff047a8b4eef851c8919d83d623703b6aa4 \
-    MMPROJ_URL=https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF/resolve/main/mmproj-model-bf16.gguf \
-    LLM_CTX=32768 \
-    STACK_PORT=8080 \
+# The image names no LLM and no image model. LLM_URL (and MMPROJ_URL, LLM_SHA256,
+# LLM_CTX, LLM_EXTRA_ARGS) come from the template or from a file in presets/; what
+# ComfyUI installs comes from the config, as in the base image.
+ENV STACK_PORT=8080 \
     INSTALL_SAGE=false \
     EASEL_REPO=https://github.com/tcpassos/easel \
     EASEL_REF=main \

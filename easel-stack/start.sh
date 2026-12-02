@@ -20,6 +20,13 @@ mkdir -p "$LOGS" "$MODELS" "$EASEL_DATA" "$OWUI_DATA"
 
 say() { echo -e "\e[35m[stack]\e[0m $*"; }
 
+# ----- The LLM is chosen by the template, not by the image ----------------------
+if [[ -z "${LLM_URL:-}" ]]; then
+    say "LLM_URL is not set. Set it to the direct link of a .gguf file and start the"
+    say "pod again. A tested model is in easel-stack/presets/ of the comfyui-docker repo."
+    exit 1
+fi
+
 # ----- Secrets that must survive a restart: generated once, kept on the volume --
 secret() {  # secret <file> -> prints the value, creating it on first use
     local f="$1"
@@ -83,16 +90,30 @@ export LLM_FILE MMPROJ_FILE LLM_ALIAS
 ) &
 
 # ----- 2. easel, installed from GitHub at EASEL_REF -----------------------------
-# Before anything that needs it: the default image model's file list comes from
-# easel's model package, and the base entrypoint reads it from /opt/baked-config.json.
+# The stack is nothing without it, so a failed install stops the boot instead of
+# leaving a service that restarts forever.
 APPS="$WORKSPACE/apps"
 say "installing easel ($EASEL_REF)"
-easel-install-apps easel >> "$LOGS/install.log" 2>&1 \
-    || { say "easel install failed, see $LOGS/install.log"; tail -5 "$LOGS/install.log"; }
+if ! easel-install-apps easel >> "$LOGS/install.log" 2>&1; then
+    say "easel install failed, see $LOGS/install.log"
+    tail -5 "$LOGS/install.log"
+    exit 1
+fi
 EASEL_HOME="$APPS/easel"
-[[ -f "$EASEL_HOME/models/anima/comfyforge.json" ]] \
-    && cp "$EASEL_HOME/models/anima/comfyforge.json" /opt/baked-config.json
 export EASEL_SKILL="$EASEL_HOME/skills/generate-image/SKILL.md"
+
+# easel draws with one model package (EASEL_MODEL). Its files are not installed
+# here: they come from the config the base entrypoint resolves, like everything
+# else ComfyUI loads. Only check that the name exists in this version of easel.
+EASEL_MODEL="${EASEL_MODEL:-anima}"
+export EASEL_MODEL
+if [[ ! -f "$EASEL_HOME/models/$EASEL_MODEL/model.yaml" ]]; then
+    say "EASEL_MODEL=$EASEL_MODEL is not a model package of easel at $EASEL_REF. Available:"
+    for pkg in "$EASEL_HOME"/models/*/model.yaml; do
+        [[ -f "$pkg" ]] && say "  $(basename "$(dirname "$pkg")")"
+    done
+    exit 1
+fi
 
 say "starting easel"
 keep_running easel env \
@@ -147,4 +168,8 @@ keep_running open-webui env \
 ) &
 
 # ----- 4. ComfyUI + nginx in the foreground ------------------------------------
-exec /usr/local/bin/comfy-entrypoint "$@"
+# The services above already have the chat's secrets. ComfyUI and its custom nodes
+# do not need them, so they are not passed on.
+exec env -u WEBUI_ADMIN_EMAIL -u WEBUI_ADMIN_PASSWORD -u WEBUI_SECRET_KEY \
+    -u EASEL_HTTP_TOKEN -u DANBOORU_HTTP_TOKEN \
+    /usr/local/bin/comfy-entrypoint "$@"
