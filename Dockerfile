@@ -73,7 +73,14 @@ COPY entrypoint.sh /usr/local/bin/comfy-entrypoint
 COPY provision.sh /usr/local/bin/comfy-provision
 COPY merge-preinstalled.sh /usr/local/bin/comfy-merge-preinstalled
 COPY nginx.conf /etc/nginx/conf.d/comfyui.conf
-RUN chmod +x /usr/local/bin/comfy-entrypoint \
+# Strip CR first: a build from a CRLF checkout (Windows, core.autocrlf=true)
+# would otherwise ship "#!/bin/bash\r" and the container dies at start with
+# "exec /usr/local/bin/comfy-entrypoint failed: No such file or directory".
+RUN sed -i 's/\r$//' /usr/local/bin/comfy-entrypoint \
+                     /usr/local/bin/comfy-provision \
+                     /usr/local/bin/comfy-merge-preinstalled \
+                     /etc/nginx/conf.d/comfyui.conf \
+    && chmod +x /usr/local/bin/comfy-entrypoint \
               /usr/local/bin/comfy-provision \
               /usr/local/bin/comfy-merge-preinstalled \
     && rm -f /etc/nginx/sites-enabled/default \
