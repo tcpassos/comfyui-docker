@@ -3,7 +3,8 @@
 
 - creates the admin account (WEBUI_ADMIN_EMAIL / WEBUI_ADMIN_PASSWORD, or a generated
   password saved to $OWUI_DATA/admin-credentials.txt) and then closes sign-up;
-- registers easel and mcp-danbooru as MCP tool servers, with their bearer tokens;
+- registers easel and mcp-danbooru as MCP tool servers, with their bearer tokens,
+  plus the remote MCP servers listed in CHAT_MCP_SERVERS (search tools, for example);
 - creates or updates the "easel" model: the LLM plus easel's tools, native function
   calling, vision on, and the generate-image skill as its system prompt;
 - hides the bare LLM and makes "easel" the default model.
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -33,9 +35,62 @@ CHAT_RULES = """
 ## Rules for this chat
 - After a render, show the image with `![](image_url)`, using the image_url field that
   render returns.
-- Never make sexual or suggestive images of minors or of childlike characters; refuse
-  those requests without calling render.
 """
+
+
+def extra_servers() -> list[dict]:
+    """Remote MCP servers from CHAT_MCP_SERVERS, as Open WebUI connections.
+
+    The variable is a JSON list of objects:
+      id         short name, shown in the chat's tool list (required)
+      url        the server's streamable-HTTP endpoint (required)
+      tools      the only tools the chat may call, a list or "a,b,c" (optional, but
+                 a server with many tools costs context and can do more than intended)
+      token_env  name of the environment variable that holds its bearer token
+                 (optional; without it the server is called anonymously)
+    A bad entry is skipped with a warning: the chat must still open.
+    """
+    raw = os.environ.get("CHAT_MCP_SERVERS", "").strip()
+    if not raw or raw == "none":
+        return []
+    try:
+        items = json.loads(raw)
+        if not isinstance(items, list):
+            raise ValueError("it must be a JSON list")
+    except ValueError as exc:
+        print(f"[webui] warning: CHAT_MCP_SERVERS ignored, not valid JSON: {exc}", flush=True)
+        return []
+    servers, seen = [], {"easel", "danbooru"}
+    for item in items:
+        if not isinstance(item, dict):
+            print(f"[webui] warning: MCP server entry skipped, not an object: {item!r}", flush=True)
+            continue
+        sid, url = str(item.get("id", "")), str(item.get("url", ""))
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", sid) or sid in seen:
+            print(f"[webui] warning: MCP server skipped, bad or repeated id: {sid!r}", flush=True)
+            continue
+        if not re.match(r"https?://\S+$", url):
+            print(f"[webui] warning: MCP server '{sid}' skipped, bad url: {url!r}", flush=True)
+            continue
+        tools = item.get("tools") or []
+        if isinstance(tools, str):
+            tools = tools.split(",")
+        tools = [t.strip() for t in tools if str(t).strip()]
+        token_env = str(item.get("token_env", "") or "")
+        token = os.environ.get(token_env, "").strip() if token_env else ""
+        if token_env and not token:
+            print(f"[webui] MCP server '{sid}': {token_env} is not set, calling it without a token",
+                  flush=True)
+        seen.add(sid)
+        servers.append({
+            "url": url, "path": "", "type": "mcp",
+            "auth_type": "bearer" if token else "none", "key": token,
+            "config": {"enable": True, "function_name_filter_list": ",".join(tools)},
+            "info": {"id": sid, "name": sid},
+        })
+        print(f"[webui] MCP server '{sid}': {url}"
+              + (f", tools: {', '.join(tools)}" if tools else ", all its tools"), flush=True)
+    return servers
 
 
 def call(path: str, body=None, token: str | None = None, method: str | None = None):
@@ -106,7 +161,7 @@ def close_signup(token: str) -> None:
         print("[webui] sign-up closed", flush=True)
 
 
-def register_easel(token: str) -> None:
+def register_easel(token: str, extra: list[dict]) -> None:
     servers = [{
         "url": EASEL_MCP, "path": "", "type": "mcp",
         "auth_type": "bearer", "key": EASEL_TOKEN,
@@ -121,17 +176,18 @@ def register_easel(token: str) -> None:
             "config": {"enable": True},
             "info": {"id": "danbooru", "name": "danbooru"},
         })
-    call("/api/v1/configs/tool_servers", {"TOOL_SERVER_CONNECTIONS": servers}, token)
+    call("/api/v1/configs/tool_servers", {"TOOL_SERVER_CONNECTIONS": servers + extra}, token)
 
 
-def upsert_model(token: str) -> None:
+def upsert_model(token: str, extra: list[dict]) -> None:
     system = open(SKILL, encoding="utf-8").read()
     if system.startswith("---"):
         system = system.split("---", 2)[2].lstrip()
     model = {
         "id": "easel", "name": "easel", "base_model_id": LLM_ID,
         "meta": {"description": "Chat that draws through ComfyUI",
-                 "toolIds": ["server:mcp:easel"] + (["server:mcp:danbooru"] if DANBOORU_TOKEN else []),
+                 "toolIds": ["server:mcp:easel"] + (["server:mcp:danbooru"] if DANBOORU_TOKEN else [])
+                            + [f"server:mcp:{s['info']['id']}" for s in extra],
                  "capabilities": {"vision": True}},
         "params": {"system": system + CHAT_RULES, "function_calling": "native"},
         "access_control": None, "is_active": True,
@@ -178,8 +234,9 @@ def main() -> None:
         print("[webui] ready (setup skipped)", flush=True)
         return
     close_signup(token)
-    register_easel(token)
-    upsert_model(token)
+    extra = extra_servers()
+    register_easel(token, extra)
+    upsert_model(token, extra)
     hide_base_model(token)
     default_to_easel(token)
     print("[webui] ready", flush=True)

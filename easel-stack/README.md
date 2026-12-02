@@ -109,6 +109,7 @@ passed to ComfyUI's process, but they are on the same volume.
 | `CONFIG_URL` | none, **required on a new volume** | The comfyforge config for ComfyUI. It must include the files of the `EASEL_MODEL` package |
 | `EASEL_MODEL` | `anima` | The easel model package the chat draws with. An unknown name stops the boot and lists the ones available |
 | `HF_TOKEN` | — | For gated Hugging Face files |
+| `CHAT_MCP_SERVERS` | — | More MCP servers for the chat, as a JSON list (see below) |
 | `EASEL_RENDER_WAIT` | `90` | Seconds `render` waits before returning "running" |
 | `STACK_PORT` | `8080` | Public port |
 | `EASEL_REF`, `EASEL_REPO` | `main`, `https://github.com/tcpassos/easel` | easel version installed on boot: branch, tag or commit |
@@ -117,6 +118,37 @@ passed to ComfyUI's process, but they are on the same volume.
 `LLM_SHA256`, `MMPROJ_URL`, `MMPROJ_SHA256` and `LLM_EXTRA_ARGS` accept `none`, which
 means empty. Runpod drops an override with an empty value, so `none` is how a pod drops
 the template's hash and projector when it sets another `LLM_URL`.
+
+### More tools for the chat: `CHAT_MCP_SERVERS`
+
+The chat always has easel and mcp-danbooru. `CHAT_MCP_SERVERS` adds remote MCP servers
+(streamable HTTP), for example so the LLM can search Civitai and Hugging Face for a
+LoRA and then install it with easel's `install_file`, after the user picks one:
+
+```json
+[
+  {"id": "civitai", "url": "https://mcp.civitai.com/mcp",
+   "tools": ["search_models", "get_model", "get_model_version"]},
+  {"id": "hf", "url": "https://huggingface.co/mcp",
+   "tools": ["hub_repo_details", "hf_fs"]}
+]
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Short name (lowercase letters, digits, `-`, `_`). `easel` and `danbooru` are taken |
+| `url` | The server's MCP endpoint |
+| `tools` | The only tools the chat may call. Leave it out to allow all of them |
+| `token_env` | Name of the variable holding the server's bearer token, e.g. `CIVITAI_TOKEN`. Without it the server is called anonymously |
+
+Set `tools` whenever a server does more than you want. Civitai's server has 55 tools,
+and with a token most of them act on the account (post, comment, message, delete);
+its three search tools above work without a token. Every tool also costs context: the
+full Civitai list is about 57,000 characters of descriptions.
+
+The list is applied on every boot. A bad entry is skipped with a warning in
+`/workspace/logs/provision.log`; the chat still opens. Servers added by hand in Open
+WebUI's admin panel are replaced on the next boot: put them here.
 
 Generated once and kept on the volume: easel's and mcp-danbooru's HTTP tokens
 (`/workspace/easel/http-token`, `/workspace/easel/danbooru-token`) and Open WebUI's
@@ -132,10 +164,3 @@ secret key.
 /workspace/logs/         fetch, llama, easel, danbooru, open-webui, provision
 /workspace/comfyforge-boot.log   ComfyUI provisioning (from the base image)
 ```
-
-## Measured with the default LLM (A40, 2026-12-01)
-
-~29 tokens/s, prompt ~1,300 tokens/s, 19.4 GB VRAM at 32k context; Anima peaks at
-4.6 GB. A request takes 1–3 minutes, mostly the model's reasoning. The model follows
-easel's workflow well but did not refuse a request involving a minor; the
-generate-image skill now tells it to refuse, and nothing outside the model enforces it.

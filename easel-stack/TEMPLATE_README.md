@@ -60,6 +60,7 @@ abaixo, que o template já preenche.
 | `EASEL_MODEL` | `anima` | Pacote de modelo com que o chat desenha. Os arquivos dele precisam estar no config |
 | `EASEL_REF`, `DANBOORU_REF` | uma tag ou commit | Versão do easel e do mcp-danbooru |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | — | Para downloads restritos. Use secrets |
+| `CHAT_MCP_SERVERS` | busca no Civitai e no Hugging Face | Servidores MCP extras do chat, em JSON: `id`, `url`, `tools` (as únicas ferramentas liberadas) e `token_env`. Com eles o LLM procura um LoRA e instala o que você escolher. `none` desliga |
 
 Os valores do LLM são os de `easel-stack/presets/huihui-qwen3.8-27b-abliterated.env`.
 O `CONFIG_URL` do template é
