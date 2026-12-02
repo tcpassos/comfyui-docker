@@ -78,14 +78,22 @@ def admin_credentials() -> tuple[str, str]:
     return email, password
 
 
-def sign_in(email: str, password: str) -> str:
+def sign_in(email: str, password: str) -> str | None:
+    """The admin's token. None when the volume already has accounts and these
+    credentials do not open the admin one (the password was changed in Open WebUI, or
+    the secret was changed after the first boot)."""
     try:
         return call("/api/v1/auths/signin", {"email": email, "password": password})["token"]
     except urllib.error.HTTPError:
         pass
     # No account yet: the first sign-up becomes the admin.
-    token = call("/api/v1/auths/signup",
-                 {"name": "admin", "email": email, "password": password})["token"]
+    try:
+        token = call("/api/v1/auths/signup",
+                     {"name": "admin", "email": email, "password": password})["token"]
+    except urllib.error.HTTPError as exc:
+        if exc.code == 403:   # sign-up closed: the admin account exists already
+            return None
+        raise
     print(f"[webui] created admin account {email}", flush=True)
     return token
 
@@ -159,6 +167,16 @@ def main() -> None:
     wait_ready()
     email, password = admin_credentials()
     token = sign_in(email, password)
+    if token is None:
+        # The admin account exists and sign-up is closed, so the public port is safe to
+        # open. The settings from the earlier boots stay as they were.
+        print("[webui] warning: these admin credentials do not open the existing admin "
+              "account (its password was changed after the first boot). Skipping the "
+              "setup and keeping the settings from earlier boots. To have the setup run "
+              "again, put the account's current password in WEBUI_ADMIN_PASSWORD.",
+              flush=True)
+        print("[webui] ready (setup skipped)", flush=True)
+        return
     close_signup(token)
     register_easel(token)
     upsert_model(token)
