@@ -7,9 +7,10 @@ prompt, gera a imagem no ComfyUI, confere a prévia e corrige o que saiu diferen
 navegador ── :8080 ─┬─ /          Open WebUI (com login) ──> LLM (llama-server)
                     └─ /images/   imagens geradas (links assinados)
 Open WebUI ──MCP──> easel ──> ComfyUI (modelo de imagem Anima)
+           └─MCP──> mcp-danbooru (tags e personagens do Danbooru)
 ```
 
-Imagem: `tcpassos/easel-stack:0.1.2`
+Imagem: `tcpassos/easel-stack:0.1.4`
 
 ## Como usar
 
@@ -81,7 +82,7 @@ Para um LoRA avulso não é preciso nada disso: peça no chat para instalar pelo
 models/        LLM, projetor e modelos do ComfyUI (loras/, diffusion_models/, ...)
 easel/         gerações e imagens
 open-webui/    chats, usuários e configurações
-logs/          fetch, llama, easel, open-webui, provision
+logs/          fetch, llama, easel, danbooru, open-webui, provision
 comfyforge-boot.log   instalação dos modelos do ComfyUI
 ```
 

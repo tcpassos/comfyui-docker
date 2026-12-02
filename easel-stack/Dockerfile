@@ -67,10 +67,22 @@ RUN uv venv /opt/open-webui --python 3.12 \
 COPY --from=easel pyproject.toml uv.lock README.md /opt/easel/
 COPY --from=easel src /opt/easel/src
 COPY --from=easel models /opt/easel/models
-COPY --from=easel vocabularies /opt/easel/vocabularies
 COPY --from=easel skills /opt/easel/skills
 RUN cd /opt/easel \
     && UV_PROJECT_ENVIRONMENT=/opt/easel/.venv uv sync --frozen --no-dev --python 3.12
+
+# mcp-danbooru: the Danbooru tag tools and character lookups, in its own venv (it
+# runs on mcp 1.x, easel on 2.x). Pinned to a commit; its data ships in the wheel.
+# The embedding model for suggest_tags is downloaded now, not on every boot.
+ARG MCP_DANBOORU_REF=b94f0f976c0beea7bdbecf0862894073904d0b16
+ENV FASTEMBED_CACHE_PATH=/opt/fastembed-cache
+RUN uv venv /opt/mcp-danbooru --python 3.12 \
+    && uv pip install --python /opt/mcp-danbooru/bin/python --no-cache \
+        "mcp-danbooru-characters @ git+https://github.com/tcpassos/mcp-danbooru-characters@${MCP_DANBOORU_REF}" \
+    && /opt/mcp-danbooru/bin/python -c "from mcp_danbooru.tag_search import warm; warm()" \
+    && /opt/mcp-danbooru/bin/python -c "import json; from mcp_danbooru import server; \
+assert json.loads(server.check_tags(['long hair']))['summary'] == {'ok': 1}; \
+assert len(server._BY_ID) > 20000"
 
 # The default image model's file list: the base entrypoint installs it on the
 # first boot when no CONFIG_URL is given (it reads /opt/baked-config.json).

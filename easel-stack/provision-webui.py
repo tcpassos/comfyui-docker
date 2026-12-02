@@ -3,7 +3,7 @@
 
 - creates the admin account (WEBUI_ADMIN_EMAIL / WEBUI_ADMIN_PASSWORD, or a generated
   password saved to $OWUI_DATA/admin-credentials.txt) and then closes sign-up;
-- registers easel as an MCP tool server, with its bearer token;
+- registers easel and mcp-danbooru as MCP tool servers, with their bearer tokens;
 - creates or updates the "easel" model: the LLM plus easel's tools, native function
   calling, vision on, and the generate-image skill as its system prompt;
 - hides the bare LLM and makes "easel" the default model.
@@ -22,6 +22,8 @@ BASE = os.environ.get("OWUI_INTERNAL_URL", "http://127.0.0.1:3000")
 DATA = os.environ.get("OWUI_DATA", "/workspace/open-webui")
 EASEL_MCP = os.environ.get("EASEL_MCP_URL", "http://127.0.0.1:8765/mcp")
 EASEL_TOKEN = os.environ["EASEL_HTTP_TOKEN"]
+DANBOORU_MCP = os.environ.get("DANBOORU_MCP_URL", "http://127.0.0.1:8766/mcp")
+DANBOORU_TOKEN = os.environ.get("DANBOORU_HTTP_TOKEN", "")
 LLM_ID = os.environ.get("LLM_ALIAS", "easel-llm")
 SKILL = os.environ.get("EASEL_SKILL", "/opt/easel/skills/generate-image/SKILL.md")
 
@@ -97,12 +99,21 @@ def close_signup(token: str) -> None:
 
 
 def register_easel(token: str) -> None:
-    call("/api/v1/configs/tool_servers", {"TOOL_SERVER_CONNECTIONS": [{
+    servers = [{
         "url": EASEL_MCP, "path": "", "type": "mcp",
         "auth_type": "bearer", "key": EASEL_TOKEN,
         "config": {"enable": True},
         "info": {"id": "easel", "name": "easel"},
-    }]}, token)
+    }]
+    if DANBOORU_TOKEN:
+        # Danbooru tag tools and character lookups, filtered to appearance and clothing.
+        servers.append({
+            "url": DANBOORU_MCP, "path": "", "type": "mcp",
+            "auth_type": "bearer", "key": DANBOORU_TOKEN,
+            "config": {"enable": True},
+            "info": {"id": "danbooru", "name": "danbooru"},
+        })
+    call("/api/v1/configs/tool_servers", {"TOOL_SERVER_CONNECTIONS": servers}, token)
 
 
 def upsert_model(token: str) -> None:
@@ -112,7 +123,8 @@ def upsert_model(token: str) -> None:
     model = {
         "id": "easel", "name": "easel", "base_model_id": LLM_ID,
         "meta": {"description": "Chat that draws through ComfyUI",
-                 "toolIds": ["server:mcp:easel"], "capabilities": {"vision": True}},
+                 "toolIds": ["server:mcp:easel"] + (["server:mcp:danbooru"] if DANBOORU_TOKEN else []),
+                 "capabilities": {"vision": True}},
         "params": {"system": system + CHAT_RULES, "function_calling": "native"},
         "access_control": None, "is_active": True,
     }

@@ -8,9 +8,15 @@ on `tcpassos/comfyui-cloud`.
 browser ── :8080 nginx ─┬─ /         Open WebUI (login)  ──> llama-server 127.0.0.1:8000
                         └─ /images/  easel (signed URLs)
 Open WebUI ──MCP──> easel 127.0.0.1:8765/mcp ──> ComfyUI 127.0.0.1:8188
+           └─MCP──> mcp-danbooru 127.0.0.1:8766/mcp  (tags, characters)
 ```
 
-Only port 8080 is meant to be exposed. ComfyUI, the LLM and easel's `/mcp` stay inside.
+Only port 8080 is meant to be exposed. ComfyUI, the LLM, easel's `/mcp` and
+mcp-danbooru stay inside. mcp-danbooru
+([tcpassos/mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters),
+pinned by the `MCP_DANBOORU_REF` build arg) serves the Danbooru tag tools and character
+lookups, filtered to appearance and ordinary clothing; its embedding model is fetched
+at build time.
 
 ## Build
 
@@ -61,8 +67,9 @@ admin account and the easel model, so nobody else can claim the first sign-up.
 | `EASEL_RENDER_WAIT` | `90` | Seconds `render` waits before returning "running" |
 | `STACK_PORT` | `8080` | Public port |
 
-Generated once and kept on the volume: easel's HTTP token
-(`/workspace/easel/http-token`) and Open WebUI's secret key.
+Generated once and kept on the volume: easel's and mcp-danbooru's HTTP tokens
+(`/workspace/easel/http-token`, `/workspace/easel/danbooru-token`) and Open WebUI's
+secret key.
 
 ## Files on the volume
 

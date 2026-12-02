@@ -27,6 +27,7 @@ secret() {  # secret <file> -> prints the value, creating it on first use
     cat "$f"
 }
 export EASEL_HTTP_TOKEN="${EASEL_HTTP_TOKEN:-$(secret "$EASEL_DATA/http-token")}"
+export DANBOORU_HTTP_TOKEN="${DANBOORU_HTTP_TOKEN:-$(secret "$EASEL_DATA/danbooru-token")}"
 export WEBUI_SECRET_KEY="${WEBUI_SECRET_KEY:-$(secret "$OWUI_DATA/secret-key")}"
 
 if [[ -n "${RUNPOD_POD_ID:-}" ]]; then
@@ -89,6 +90,12 @@ keep_running easel env \
     EASEL_DATA_DIR="$EASEL_DATA" EASEL_RENDER_WAIT="${EASEL_RENDER_WAIT:-90}" \
     EASEL_COMFYUI_MODELS_DIR="$MODELS" \
     /opt/easel/.venv/bin/python -m easel.server
+
+# ----- 2b. mcp-danbooru: tag tools and character lookups (filtered) -------------
+say "starting mcp-danbooru"
+keep_running danbooru env \
+    DANBOORU_TRANSPORT=http DANBOORU_HTTP_HOST=127.0.0.1 DANBOORU_HTTP_PORT=8766 \
+    /opt/mcp-danbooru/bin/mcp-danbooru
 
 # ----- 3. Open WebUI, its setup, then the public port --------------------------
 say "starting Open WebUI"
