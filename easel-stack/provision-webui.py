@@ -3,14 +3,21 @@
 
 - creates the admin account (WEBUI_ADMIN_EMAIL / WEBUI_ADMIN_PASSWORD, or a generated
   password saved to $OWUI_DATA/admin-credentials.txt) and then closes sign-up;
-- registers easel and mcp-danbooru as MCP tool servers, with their bearer tokens,
-  plus the remote MCP servers listed in CHAT_MCP_SERVERS (search tools, for example);
-- creates or updates the "easel" model: the LLM plus easel's tools, native function
-  calling, vision on, and the generate-image skill as its system prompt;
+- registers easel and mcp-danbooru as MCP tool servers, with their bearer tokens;
+- registers the integrations that ship in the image (integrations/<id>/): a remote MCP
+  server limited to a list of tools, plus a skill that tells the LLM how to use it;
+- creates or updates the "easel" model: the LLM plus those tools and skills, native
+  function calling, vision on, the generate-image skill as its system prompt, and
+  starter prompts for the empty chat screen;
 - hides the bare LLM and makes "easel" the default model.
+
+What this script owns it rewrites on every boot. What the user set in Open WebUI is
+kept: an integration switched on or off (External Tools), tool servers and skills of
+their own, and starter prompts they edited.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -28,6 +35,11 @@ DANBOORU_MCP = os.environ.get("DANBOORU_MCP_URL", "http://127.0.0.1:8766/mcp")
 DANBOORU_TOKEN = os.environ.get("DANBOORU_HTTP_TOKEN", "")
 LLM_ID = os.environ.get("LLM_ALIAS", "easel-llm")
 SKILL = os.environ.get("EASEL_SKILL", "/workspace/apps/easel/skills/generate-image/SKILL.md")
+INTEGRATIONS = os.environ.get("EASEL_INTEGRATIONS_DIR", "/opt/easel-stack/integrations")
+# The easel checkout holds the skill; the active model package is next to it.
+EASEL_HOME = os.path.dirname(os.path.dirname(os.path.dirname(SKILL)))
+MODEL_YAML = os.path.join(EASEL_HOME, "models", os.environ.get("EASEL_MODEL", "anima"), "model.yaml")
+STATE = os.path.join(DATA, "easel-provision.json")
 DEFAULT_ADMIN_EMAIL = "admin@easel.local"
 
 CHAT_RULES = """
@@ -38,59 +50,95 @@ CHAT_RULES = """
 """
 
 
-def extra_servers() -> list[dict]:
-    """Remote MCP servers from CHAT_MCP_SERVERS, as Open WebUI connections.
+def warn(text: str) -> None:
+    print(f"[webui] warning: {text}", flush=True)
 
-    The variable is a JSON list of objects:
-      id         short name, shown in the chat's tool list (required)
-      url        the server's streamable-HTTP endpoint (required)
-      tools      the only tools the chat may call, a list or "a,b,c" (optional, but
-                 a server with many tools costs context and can do more than intended)
-      token_env  name of the environment variable that holds its bearer token
-                 (optional; without it the server is called anonymously)
-    A bad entry is skipped with a warning: the chat must still open.
-    """
-    raw = os.environ.get("CHAT_MCP_SERVERS", "").strip()
-    if not raw or raw == "none":
-        return []
+
+def load_state() -> dict:
     try:
-        items = json.loads(raw)
-        if not isinstance(items, list):
-            raise ValueError("it must be a JSON list")
-    except ValueError as exc:
-        print(f"[webui] warning: CHAT_MCP_SERVERS ignored, not valid JSON: {exc}", flush=True)
+        with open(STATE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state: dict) -> None:
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=1)
+
+
+def suggestion(item) -> dict | None:
+    """{title, detail, prompt} -> Open WebUI's starter prompt, or None when it is bad."""
+    if not isinstance(item, dict) or not str(item.get("title", "")).strip() \
+            or not str(item.get("prompt", "")).strip():
+        return None
+    return {"title": [str(item["title"]).strip(), str(item.get("detail", "") or "").strip()],
+            "content": str(item["prompt"])}
+
+
+def load_integrations() -> list[dict]:
+    """The integrations in the image, one folder each:
+
+      integration.json  name, url (streamable-HTTP MCP endpoint), tools (the only tools
+                        the chat may call), token_env (variable holding its bearer
+                        token, used when set), enabled (state on a new volume),
+                        suggestions ([{title, detail, prompt}])
+      SKILL.md          front matter (name, description) and how to use the tools
+
+    A broken folder is skipped with a warning: the chat must still open.
+    """
+    found = []
+    try:
+        names = sorted(os.listdir(INTEGRATIONS))
+    except OSError:
+        return found
+    for sid in names:
+        folder = os.path.join(INTEGRATIONS, sid)
+        if not os.path.isdir(folder):
+            continue
+        try:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", sid) or sid in ("easel", "danbooru"):
+                raise ValueError("the folder name is not a usable id")
+            with open(os.path.join(folder, "integration.json"), encoding="utf-8") as f:
+                cfg = json.load(f)
+            url, tools = str(cfg.get("url", "")), cfg.get("tools")
+            if not re.match(r"https?://\S+$", url):
+                raise ValueError(f"bad url {url!r}")
+            if not isinstance(tools, list) or not tools \
+                    or not all(isinstance(t, str) and t for t in tools):
+                raise ValueError("tools must be a list of tool names")
+            with open(os.path.join(folder, "SKILL.md"), encoding="utf-8") as f:
+                text = f.read()
+            head, body = {}, text
+            if text.startswith("---"):
+                _, front, body = text.split("---", 2)
+                head = {k.strip(): v.strip() for k, v in
+                        (line.split(":", 1) for line in front.splitlines() if ":" in line)}
+            token_env = str(cfg.get("token_env", "") or "")
+            found.append({
+                "id": sid, "name": str(cfg.get("name") or sid), "url": url, "tools": tools,
+                "token": os.environ.get(token_env, "").strip() if token_env else "",
+                "default_on": bool(cfg.get("enabled", False)),
+                "suggestions": [s for s in map(suggestion, cfg.get("suggestions") or []) if s],
+                "skill_name": head.get("name") or sid,
+                "skill_description": head.get("description", ""),
+                "skill": body.lstrip(),
+            })
+        except (OSError, ValueError) as exc:
+            warn(f"integration '{sid}' skipped: {exc}")
+    return found
+
+
+def package_suggestions() -> list[dict]:
+    """Starter prompts of the active model package (`suggestions` in its model.yaml)."""
+    try:
+        import yaml
+        with open(MODEL_YAML, encoding="utf-8") as f:
+            raw = yaml.safe_load(f) or {}
+    except Exception as exc:   # no PyYAML, no file, bad YAML: the chat opens without them
+        warn(f"no starter prompts from {MODEL_YAML}: {exc}")
         return []
-    servers, seen = [], {"easel", "danbooru"}
-    for item in items:
-        if not isinstance(item, dict):
-            print(f"[webui] warning: MCP server entry skipped, not an object: {item!r}", flush=True)
-            continue
-        sid, url = str(item.get("id", "")), str(item.get("url", ""))
-        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", sid) or sid in seen:
-            print(f"[webui] warning: MCP server skipped, bad or repeated id: {sid!r}", flush=True)
-            continue
-        if not re.match(r"https?://\S+$", url):
-            print(f"[webui] warning: MCP server '{sid}' skipped, bad url: {url!r}", flush=True)
-            continue
-        tools = item.get("tools") or []
-        if isinstance(tools, str):
-            tools = tools.split(",")
-        tools = [t.strip() for t in tools if str(t).strip()]
-        token_env = str(item.get("token_env", "") or "")
-        token = os.environ.get(token_env, "").strip() if token_env else ""
-        if token_env and not token:
-            print(f"[webui] MCP server '{sid}': {token_env} is not set, calling it without a token",
-                  flush=True)
-        seen.add(sid)
-        servers.append({
-            "url": url, "path": "", "type": "mcp",
-            "auth_type": "bearer" if token else "none", "key": token,
-            "config": {"enable": True, "function_name_filter_list": ",".join(tools)},
-            "info": {"id": sid, "name": sid},
-        })
-        print(f"[webui] MCP server '{sid}': {url}"
-              + (f", tools: {', '.join(tools)}" if tools else ", all its tools"), flush=True)
-    return servers
+    return [s for s in map(suggestion, raw.get("suggestions") or []) if s]
 
 
 def call(path: str, body=None, token: str | None = None, method: str | None = None):
@@ -161,7 +209,23 @@ def close_signup(token: str) -> None:
         print("[webui] sign-up closed", flush=True)
 
 
-def register_easel(token: str, extra: list[dict]) -> None:
+def server_id(connection: dict) -> str:
+    return str((connection.get("info") or {}).get("id") or "")
+
+
+def register_servers(token: str, integrations: list[dict], state: dict) -> None:
+    """easel, danbooru and the integrations, next to the servers the user added.
+
+    For an integration, the url, the token and the list of allowed tools are set again
+    on every boot: with a token, that list is what keeps the LLM to reading. Whether it
+    is on is the user's switch (Admin > Settings > External Tools) and is kept.
+    """
+    existing = (call("/api/v1/configs/tool_servers", token=token) or {}) \
+        .get("TOOL_SERVER_CONNECTIONS") or []
+    before = {server_id(c): c for c in existing}
+    ours = {"easel", "danbooru"} | {i["id"] for i in integrations}
+    # An integration that left the image takes its server with it.
+    gone = set(state.get("servers", [])) - ours
     servers = [{
         "url": EASEL_MCP, "path": "", "type": "mcp",
         "auth_type": "bearer", "key": EASEL_TOKEN,
@@ -176,28 +240,107 @@ def register_easel(token: str, extra: list[dict]) -> None:
             "config": {"enable": True},
             "info": {"id": "danbooru", "name": "danbooru"},
         })
-    call("/api/v1/configs/tool_servers", {"TOOL_SERVER_CONNECTIONS": servers + extra}, token)
+    for item in integrations:
+        old = before.get(item["id"])
+        item["on"] = bool((old.get("config") or {}).get("enable", True)) if old else item["default_on"]
+        servers.append({
+            "url": item["url"], "path": "", "type": "mcp",
+            "auth_type": "bearer" if item["token"] else "none", "key": item["token"],
+            "config": {"enable": item["on"],
+                       "function_name_filter_list": ",".join(item["tools"])},
+            "info": {"id": item["id"], "name": item["name"]},
+        })
+        print(f"[webui] integration '{item['id']}': {'on' if item['on'] else 'off'}, "
+              f"{'with' if item['token'] else 'without'} a token, "
+              f"tools: {', '.join(item['tools'])}", flush=True)
+    kept = [c for c in existing if server_id(c) not in ours | gone]
+    if kept:
+        print(f"[webui] kept {len(kept)} tool server(s) added in Open WebUI", flush=True)
+    call("/api/v1/configs/tool_servers", {"TOOL_SERVER_CONNECTIONS": servers + kept}, token)
+    state["servers"] = sorted(ours)
 
 
-def upsert_model(token: str, extra: list[dict]) -> None:
-    system = open(SKILL, encoding="utf-8").read()
+def upsert_skills(token: str, integrations: list[dict]) -> None:
+    """One Open WebUI skill per integration, active while the integration is on."""
+    for item in integrations:
+        form = {"id": item["id"], "name": item["skill_name"],
+                "description": item["skill_description"], "content": item["skill"],
+                "is_active": item["on"]}
+        try:
+            try:
+                call(f"/api/v1/skills/id/{item['id']}", token=token)
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (401, 404):
+                    raise
+                call("/api/v1/skills/create", form, token)
+            else:
+                call(f"/api/v1/skills/id/{item['id']}/update", form, token)
+            item["has_skill"] = True
+        except urllib.error.HTTPError as exc:
+            item["has_skill"] = False
+            warn(f"skill '{item['id']}' not saved ({exc.code} {exc.read()[:200]!r}); "
+                 "the integration works without its instructions")
+
+
+def digest(value) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def upsert_model(token: str, integrations: list[dict], state: dict) -> None:
+    with open(SKILL, encoding="utf-8") as f:
+        system = f.read()
     if system.startswith("---"):
         system = system.split("---", 2)[2].lstrip()
-    model = {
-        "id": "easel", "name": "easel", "base_model_id": LLM_ID,
-        "meta": {"description": "Chat that draws through ComfyUI",
-                 "toolIds": ["server:mcp:easel"] + (["server:mcp:danbooru"] if DANBOORU_TOKEN else [])
-                            + [f"server:mcp:{s['info']['id']}" for s in extra],
-                 "capabilities": {"vision": True}},
-        "params": {"system": system + CHAT_RULES, "function_calling": "native"},
-        "access_control": None, "is_active": True,
-    }
+    system += CHAT_RULES
     try:
-        call("/api/v1/models/create", model, token)
-        print("[webui] model 'easel' created", flush=True)
+        old = call("/api/v1/models/model?id=easel", token=token) or {}
     except urllib.error.HTTPError:
+        old = {}
+    meta, params = dict(old.get("meta") or {}), dict(old.get("params") or {})
+
+    on = [i for i in integrations if i["on"]]
+    managed = {"easel", "danbooru"} | {i["id"] for i in integrations} | set(state.get("servers", []))
+    tool_ids = ["server:mcp:easel"] + (["server:mcp:danbooru"] if DANBOORU_TOKEN else []) \
+        + [f"server:mcp:{i['id']}" for i in on]
+    # Tools and skills the user attached to the model in Open WebUI stay attached.
+    tool_ids += [t for t in meta.get("toolIds") or []
+                 if t not in tool_ids and t.removeprefix("server:mcp:") not in managed]
+    skill_ids = [i["id"] for i in on if i.get("has_skill")]
+    skill_ids += [s for s in meta.get("skillIds") or [] if s not in skill_ids and s not in managed]
+
+    # An integration's skill is part of the instructions of every conversation, not
+    # something the LLM has to remember to open: keep Open WebUI's skill tool off.
+    builtin = {**(meta.get("builtinTools") or {}), "skills": False}
+    # Open WebUI's own tools (notes, calendar, automations, knowledge: about 30 of
+    # them) cost a local LLM thousands of tokens per message and are not what this
+    # chat is for. Off on a new volume; switched back on in the model's settings, they
+    # stay on.
+    caps = {"builtin_tools": False, **(meta.get("capabilities") or {}), "vision": True}
+
+    # Starter prompts: the model package's, then each integration's that is on. A list
+    # the user edited in Open WebUI is no longer the one saved here, and is kept.
+    prompts = package_suggestions() + [s for i in on for s in i["suggestions"]]
+    current = meta.get("suggestion_prompts")
+    if current and digest(current) != state.get("suggestions"):
+        print("[webui] starter prompts were edited in Open WebUI, kept", flush=True)
+    else:
+        meta["suggestion_prompts"] = prompts or None
+        state["suggestions"] = digest(prompts) if prompts else None
+
+    meta.update({"description": "Chat that draws through ComfyUI", "toolIds": tool_ids,
+                 "skillIds": skill_ids, "builtinTools": builtin,
+                 "capabilities": caps})
+    params.update({"system": system, "function_calling": "native"})
+    model = {"id": "easel", "name": "easel", "base_model_id": LLM_ID, "meta": meta,
+             "params": params, "access_control": None, "is_active": True}
+    if old:
         call("/api/v1/models/model/update?id=easel", model, token)
         print("[webui] model 'easel' updated", flush=True)
+    else:
+        call("/api/v1/models/create", model, token)
+        print("[webui] model 'easel' created", flush=True)
+    print(f"[webui] skills: {', '.join(skill_ids) or 'none'}; "
+          f"starter prompts: {len(meta.get('suggestion_prompts') or [])}", flush=True)
 
 
 def hide_base_model(token: str) -> None:
@@ -234,9 +377,11 @@ def main() -> None:
         print("[webui] ready (setup skipped)", flush=True)
         return
     close_signup(token)
-    extra = extra_servers()
-    register_easel(token, extra)
-    upsert_model(token, extra)
+    state, integrations = load_state(), load_integrations()
+    register_servers(token, integrations, state)
+    upsert_skills(token, integrations)
+    upsert_model(token, integrations, state)
+    save_state(state)
     hide_base_model(token)
     default_to_easel(token)
     print("[webui] ready", flush=True)

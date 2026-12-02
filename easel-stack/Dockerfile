@@ -10,9 +10,9 @@
 #  on boot, at EASEL_REF and DANBOORU_REF, into the volume (install-apps.sh). A
 #  change to either needs a push and a pod restart, not a new image.
 #
-#  Public port: 8080 (Open WebUI, with its own login, and /images/ from easel).
-#  ComfyUI (8188), llama-server (8000), easel's /mcp (8765) and mcp-danbooru (8766)
-#  stay inside.
+#  Public ports: 8080 (Open WebUI, with its own login, and /images/ from easel) and
+#  8188 (ComfyUI, as in the base image). llama-server (8000), easel's /mcp (8765)
+#  and mcp-danbooru (8766) stay inside.
 # =============================================================================
 
 ARG BASE_IMAGE=tcpassos/comfyui-cloud:latest
@@ -71,6 +71,7 @@ COPY provision-webui.py /usr/local/bin/easel-provision-webui
 COPY start.sh /usr/local/bin/easel-stack-start
 COPY install-apps.sh /usr/local/bin/easel-install-apps
 COPY nginx-stack.conf /opt/easel-stack/nginx-stack.conf
+COPY integrations /opt/easel-stack/integrations
 RUN chmod +x /usr/local/bin/easel-fetch-model /usr/local/bin/easel-provision-webui \
               /usr/local/bin/easel-stack-start /usr/local/bin/easel-install-apps
 
@@ -85,7 +86,7 @@ ENV STACK_PORT=8080 \
     DANBOORU_REF=master \
     FASTEMBED_CACHE_PATH=/workspace/fastembed-cache
 
-EXPOSE 8080
+EXPOSE 8080 8188
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=1200s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/health >/dev/null || exit 1

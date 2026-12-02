@@ -1,0 +1,8 @@
+{
+  "name": "Hugging Face",
+  "url": "https://huggingface.co/mcp",
+  "tools": ["hub_repo_details", "hf_fs"],
+  "token_env": "HF_TOKEN",
+  "enabled": false,
+  "suggestions": []
+}

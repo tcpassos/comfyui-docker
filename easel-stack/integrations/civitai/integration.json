@@ -1,0 +1,22 @@
+{
+  "name": "Civitai",
+  "url": "https://mcp.civitai.com/mcp",
+  "tools": [
+    "search_models", "get_model", "get_model_version",
+    "search_images", "get_image", "search_creators", "list_enums"
+  ],
+  "token_env": "CIVITAI_TOKEN",
+  "enabled": true,
+  "suggestions": [
+    {
+      "title": "Find a style LoRA",
+      "detail": "on Civitai, with example images",
+      "prompt": "Find watercolor style LoRAs on Civitai and show me examples."
+    },
+    {
+      "title": "Make something like this",
+      "detail": "paste the link of a Civitai image",
+      "prompt": "Make something like this Civitai image: "
+    }
+  ]
+}
