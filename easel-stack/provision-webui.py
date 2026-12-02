@@ -26,6 +26,7 @@ DANBOORU_MCP = os.environ.get("DANBOORU_MCP_URL", "http://127.0.0.1:8766/mcp")
 DANBOORU_TOKEN = os.environ.get("DANBOORU_HTTP_TOKEN", "")
 LLM_ID = os.environ.get("LLM_ALIAS", "easel-llm")
 SKILL = os.environ.get("EASEL_SKILL", "/workspace/apps/easel/skills/generate-image/SKILL.md")
+DEFAULT_ADMIN_EMAIL = "admin@easel.local"
 
 CHAT_RULES = """
 
@@ -61,14 +62,13 @@ def wait_ready() -> None:
 
 def admin_credentials() -> tuple[str, str]:
     path = os.path.join(DATA, "admin-credentials.txt")
-    email = os.environ.get("WEBUI_ADMIN_EMAIL", "").strip()
+    email = os.environ.get("WEBUI_ADMIN_EMAIL", "").strip() or DEFAULT_ADMIN_EMAIL
     password = os.environ.get("WEBUI_ADMIN_PASSWORD", "").strip()
-    if email and password:
+    if password:   # a password alone is enough: the e-mail has a default
         return email, password
     if os.path.exists(path):
         saved = dict(line.split("=", 1) for line in open(path).read().splitlines() if "=" in line)
         return saved["email"], saved["password"]
-    email = email or "admin@easel.local"
     password = secrets.token_urlsafe(18)
     os.makedirs(DATA, exist_ok=True)
     with open(path, "w") as f:
