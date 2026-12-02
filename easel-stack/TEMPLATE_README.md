@@ -1,0 +1,109 @@
+# easel-stack
+
+Um pod com um chat que desenha. Você descreve a cena em linguagem comum; o LLM escreve o
+prompt, gera a imagem no ComfyUI, confere a prévia e corrige o que saiu diferente.
+
+```
+navegador ── :8080 ─┬─ /          Open WebUI (com login) ──> LLM (llama-server)
+                    └─ /images/   imagens geradas (links assinados)
+Open WebUI ──MCP──> easel ──> ComfyUI (modelo de imagem Anima)
+```
+
+Imagem: `tcpassos/easel-stack:0.1.2`
+
+## Como usar
+
+1. **Deploy** com uma GPU de 48 GB (veja abaixo).
+2. Espere ~5–6 minutos no primeiro boot (download do LLM e do modelo de imagem).
+3. Abra `https://<id do pod>-8080.proxy.runpod.net`, entre com o e-mail e a senha dos
+   secrets `WEBUI_ADMIN_EMAIL` / `WEBUI_ADMIN_PASSWORD` e use o modelo **easel**.
+4. Peça uma imagem. Cada pedido leva de 1 a 5 minutos.
+
+## GPUs
+
+| | GPUs |
+|---|---|
+| **Recomendadas (48 GB)** | A40, RTX A6000, L40, L40S, RTX 6000 Ada, RTX PRO 5000 |
+| Funcionam, mas caras para isso | A100 80 GB, H100, RTX PRO 6000 |
+| No limite, não testada | RTX 5090 (32 GB) |
+| Não servem com o LLM padrão | placas de 24 GB ou menos |
+| Não suportadas | V100, RTX 20xx, T4 |
+
+Precisa de CUDA 13.0 ou mais nova no host. Uso medido numa A40: ~20 GB de VRAM para o
+LLM com 64k de contexto, até ~5 GB para o ComfyUI, ~29 tokens/s.
+
+## Portas
+
+| Porta | Serviço |
+|---|---|
+| `8080/http` | Chat (Open WebUI, com login) e imagens geradas |
+| `8188/http` | Painel do ComfyUI. **Público e sem senha** enquanto o pod estiver ligado. Remova a porta se não precisar dele |
+
+## Variáveis de ambiente
+
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `WEBUI_ADMIN_EMAIL`, `WEBUI_ADMIN_PASSWORD` | gerados | Login do chat. Use secrets: `{{ RUNPOD_SECRET_<nome> }}`. Sem elas, uma senha é gerada e salva em `/workspace/open-webui/admin-credentials.txt`. Só valem no primeiro boot de um volume novo |
+| `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Link direto do `.gguf` no Hugging Face |
+| `LLM_SHA256` | hash do modelo padrão | Confere o arquivo. **Ao trocar `LLM_URL`, troque ou apague** |
+| `MMPROJ_URL`, `MMPROJ_SHA256` | projetor do mesmo repositório | Visão: sem ele o LLM não vê as prévias |
+| `LLM_CTX` | `65536` | Tamanho do contexto |
+| `LLM_EXTRA_ARGS` | `--no-reasoning-preserve -ctk q8_0 -ctv q8_0` | Flags extras do llama-server |
+| `CONFIG_URL` | — | Configuração do comfyforge com modelos, LoRAs e nós do ComfyUI (veja abaixo) |
+| `HF_TOKEN`, `CIVITAI_TOKEN` | — | Para downloads restritos. Use secrets |
+
+### Trocar o LLM
+
+O modelo precisa ser GGUF, suportar chamada de ferramentas no template de chat e caber
+em ~42 GB junto com o contexto. Troque `LLM_URL`, `MMPROJ_URL` e `LLM_SHA256` (ou apague
+o hash). Cada modelo novo precisa ser testado: o comportamento, inclusive as recusas,
+muda de um para outro.
+
+### Modelos e LoRAs fixos com o comfyforge
+
+```bash
+npx --yes comfyforge@latest init --no-interactive \
+    --from <easel>/models/anima/comfyforge.json -o minha-config.json \
+    --model "loras=<link do LoRA>"
+npx --yes comfyforge@latest publish minha-config.json --json
+```
+
+Ponha o `url` retornado em `CONFIG_URL`. Parta sempre da configuração do Anima, senão o
+pod sobe sem o modelo de imagem. O link publicado **expira**: publique de novo antes do
+vencimento. Os LoRAs precisam ser feitos para o Anima.
+
+Para um LoRA avulso não é preciso nada disso: peça no chat para instalar pelo link
+(`.safetensors` do Hugging Face ou do Civitai). O LLM confirma antes de baixar.
+
+## Arquivos no volume (`/workspace`)
+
+```
+models/        LLM, projetor e modelos do ComfyUI (loras/, diffusion_models/, ...)
+easel/         gerações e imagens
+open-webui/    chats, usuários e configurações
+logs/          fetch, llama, easel, open-webui, provision
+comfyforge-boot.log   instalação dos modelos do ComfyUI
+```
+
+## Parar ou encerrar
+
+- **Parar:** a GPU deixa de ser cobrada; o volume continua cobrado (tarifa de volume
+  parado). Para voltar, a GPU daquela máquina precisa estar livre.
+- **Encerrar:** tudo deixa de ser cobrado e o volume é apagado. Um pod novo a partir do
+  template volta em ~6 minutos, sem os chats antigos.
+
+## Problemas comuns
+
+| Sintoma | Onde olhar |
+|---|---|
+| A porta 8080 não abre | `/workspace/logs/provision.log` e `open-webui.log`. A porta só abre depois que o chat foi configurado |
+| O chat responde mas não gera imagem | `/workspace/logs/easel.log` e `comfyforge-boot.log` (modelo de imagem faltando?) |
+| O LLM não sobe | `/workspace/logs/fetch.log` (download ou hash) e `llama.log` (VRAM) |
+| Senha não funciona após trocar o secret | As variáveis de login só valem no primeiro boot; troque a senha pelo perfil do Open WebUI |
+
+## Limitações conhecidas
+
+- A recusa de conteúdo sexual com menores depende das instruções da skill; o LLM padrão
+  é abliterado e nem sempre recusa de forma firme. Não há bloqueio no código.
+- A conferência da prévia pelo LLM ajuda, mas não substitui olhar a imagem.
+- A imagem contém o código do easel.
