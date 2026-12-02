@@ -101,6 +101,13 @@ download é feito depois que você escolhe e confirma.
 Servidores de ferramentas e skills que você mesmo adicionar pelo Open WebUI são
 mantidos entre os boots.
 
+### Conversas longas
+
+Quando a conversa ocupa 75% do contexto do LLM (`LLM_CTX`), as mensagens mais antigas
+são trocadas por um resumo feito pelo próprio LLM, e as recentes ficam inteiras. O chat
+também mostra quanto desse limite a conversa já usa. Para mudar o limite ou desligar,
+use as configurações de admin do chat; a escolha é mantida.
+
 ### Modelos e LoRAs fixos com o comfyforge
 
 ```bash

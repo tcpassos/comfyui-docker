@@ -9,11 +9,12 @@
 - creates or updates the "easel" model: the LLM plus those tools and skills, native
   function calling, vision on, the generate-image skill as its system prompt, and
   starter prompts for the empty chat screen;
-- hides the bare LLM and makes "easel" the default model.
+- hides the bare LLM and makes "easel" the default model;
+- switches on Open WebUI's context compaction, at a share of the LLM's context.
 
 What this script owns it rewrites on every boot. What the user set in Open WebUI is
 kept: an integration switched on or off (External Tools), tool servers and skills of
-their own, and starter prompts they edited.
+their own, starter prompts they edited, and compaction settings they changed.
 """
 from __future__ import annotations
 
@@ -40,6 +41,10 @@ INTEGRATIONS = os.environ.get("EASEL_INTEGRATIONS_DIR", "/opt/easel-stack/integr
 EASEL_HOME = os.path.dirname(os.path.dirname(os.path.dirname(SKILL)))
 MODEL_YAML = os.path.join(EASEL_HOME, "models", os.environ.get("EASEL_MODEL", "anima"), "model.yaml")
 STATE = os.path.join(DATA, "easel-provision.json")
+# Older messages are summarised once a conversation fills this share of the LLM's
+# context (LLM_CTX, the value llama-server was started with).
+LLM_CTX = int(os.environ.get("LLM_CTX") or 32768)
+COMPACT_AT = 0.75
 DEFAULT_ADMIN_EMAIL = "admin@easel.local"
 
 CHAT_RULES = """
@@ -315,7 +320,10 @@ def upsert_model(token: str, integrations: list[dict], state: dict) -> None:
     # them) cost a local LLM thousands of tokens per message and are not what this
     # chat is for. Off on a new volume; switched back on in the model's settings, they
     # stay on.
-    caps = {"builtin_tools": False, **(meta.get("capabilities") or {}), "vision": True}
+    # "usage" has the LLM report the tokens of each reply, which the context meter and
+    # the compaction count from.
+    caps = {"builtin_tools": False, **(meta.get("capabilities") or {}),
+            "vision": True, "usage": True}
 
     # Starter prompts: the model package's, then each integration's that is on. A list
     # the user edited in Open WebUI is no longer the one saved here, and is kept.
@@ -341,6 +349,31 @@ def upsert_model(token: str, integrations: list[dict], state: dict) -> None:
         print("[webui] model 'easel' created", flush=True)
     print(f"[webui] skills: {', '.join(skill_ids) or 'none'}; "
           f"starter prompts: {len(meta.get('suggestion_prompts') or [])}", flush=True)
+
+
+def set_compaction(token: str, state: dict) -> None:
+    """Summarise the older messages before the conversation outgrows the LLM's context.
+
+    Open WebUI ships this off, with a threshold of 80,000 tokens: more than most local
+    contexts, so the LLM would overflow first. The summary is written by the chat's own
+    model. Settings changed in Open WebUI (Admin > Settings) are no longer the ones
+    saved here, and are kept.
+    """
+    cfg = call("/api/v1/chats/config", token=token)
+    keys = ("ENABLE_CONTEXT_COMPACTION", "CONTEXT_COMPACTION_TOKEN_THRESHOLD",
+            "CONTEXT_COMPACTION_TOKEN_CAP")
+    current = [cfg.get(k) for k in keys]
+    if "compaction" in state and current != state["compaction"]:
+        print("[webui] context compaction was changed in Open WebUI, kept", flush=True)
+        return
+    threshold = int(LLM_CTX * COMPACT_AT)
+    wanted = [True, threshold, threshold]
+    if current != wanted:
+        cfg.update(dict(zip(keys, wanted)))
+        cfg["CONTEXT_COMPACTION_PROMPT_TEMPLATE"] = cfg.get("CONTEXT_COMPACTION_PROMPT_TEMPLATE") or ""
+        call("/api/v1/chats/config", cfg, token)
+    state["compaction"] = wanted
+    print(f"[webui] context compaction at {threshold} of {LLM_CTX} tokens", flush=True)
 
 
 def hide_base_model(token: str) -> None:
@@ -381,6 +414,7 @@ def main() -> None:
     register_servers(token, integrations, state)
     upsert_skills(token, integrations)
     upsert_model(token, integrations, state)
+    set_compaction(token, state)
     save_state(state)
     hide_base_model(token)
     default_to_easel(token)

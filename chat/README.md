@@ -95,6 +95,15 @@ are switched off for the chat's model. They cost a local LLM thousands of tokens
 every message. To have them back, turn on "Builtin Tools" in the model's settings; the
 choice is kept.
 
+## Long conversations
+
+Open WebUI's context compaction is switched on: once a conversation fills 75% of the
+LLM's context (`LLM_CTX`), the older messages are replaced by a summary written by the
+same LLM, and the recent ones stay as they are. The chat also shows how much of that
+limit a conversation uses. Open WebUI ships this off, with a limit of 80,000 tokens,
+which a local LLM would overflow before reaching. Settings changed in Open WebUI are
+kept.
+
 ## Build
 
 ```bash
