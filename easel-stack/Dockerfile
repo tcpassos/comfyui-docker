@@ -3,13 +3,16 @@
 #    Open WebUI (chat) -> llama-server (vision LLM) -> easel (MCP) -> ComfyUI
 #  Built on comfyui-cloud, which already brings ComfyUI, nginx and provisioning.
 #
-#  Build (the easel repo is private, so it comes in as a named build context):
-#    docker build -f easel-stack/Dockerfile \
-#        --build-context easel=../easel \
-#        -t tcpassos/easel-stack:<version> easel-stack
+#  Build:
+#    docker build -f easel-stack/Dockerfile -t tcpassos/easel-stack:<version> easel-stack
+#
+#  easel and mcp-danbooru are not in the image: the pod installs them from GitHub
+#  on boot, at EASEL_REF and DANBOORU_REF, into the volume (install-apps.sh). A
+#  change to either needs a push and a pod restart, not a new image.
 #
 #  Public port: 8080 (Open WebUI, with its own login, and /images/ from easel).
-#  ComfyUI (8188), llama-server (8000) and easel's /mcp (8765) stay inside.
+#  ComfyUI (8188), llama-server (8000), easel's /mcp (8765) and mcp-danbooru (8766)
+#  stay inside.
 # =============================================================================
 
 ARG BASE_IMAGE=tcpassos/comfyui-cloud:latest
@@ -63,37 +66,13 @@ RUN uv venv /opt/open-webui --python 3.12 \
     && /opt/open-webui/bin/python -c "import open_webui" \
     && python3 -c "import torch; assert torch.version.cuda, 'system torch lost CUDA'"
 
-# easel, from the build context named "easel" (a checkout of the easel repo).
-COPY --from=easel pyproject.toml uv.lock README.md /opt/easel/
-COPY --from=easel src /opt/easel/src
-COPY --from=easel models /opt/easel/models
-COPY --from=easel skills /opt/easel/skills
-RUN cd /opt/easel \
-    && UV_PROJECT_ENVIRONMENT=/opt/easel/.venv uv sync --frozen --no-dev --python 3.12
-
-# mcp-danbooru: the Danbooru tag tools and character lookups, in its own venv (it
-# runs on mcp 1.x, easel on 2.x). Pinned to a commit; its data ships in the wheel.
-# The embedding model for suggest_tags is downloaded now, not on every boot.
-ARG MCP_DANBOORU_REF=b94f0f976c0beea7bdbecf0862894073904d0b16
-ENV FASTEMBED_CACHE_PATH=/opt/fastembed-cache
-RUN uv venv /opt/mcp-danbooru --python 3.12 \
-    && uv pip install --python /opt/mcp-danbooru/bin/python --no-cache \
-        "mcp-danbooru-characters @ git+https://github.com/tcpassos/mcp-danbooru-characters@${MCP_DANBOORU_REF}" \
-    && /opt/mcp-danbooru/bin/python -c "from mcp_danbooru.tag_search import warm; warm()" \
-    && /opt/mcp-danbooru/bin/python -c "import json; from mcp_danbooru import server; \
-assert json.loads(server.check_tags(['long hair']))['summary'] == {'ok': 1}; \
-assert len(server._BY_ID) > 20000"
-
-# The default image model's file list: the base entrypoint installs it on the
-# first boot when no CONFIG_URL is given (it reads /opt/baked-config.json).
-RUN cp /opt/easel/models/anima/comfyforge.json /opt/baked-config.json
-
 COPY fetch-model.py /usr/local/bin/easel-fetch-model
 COPY provision-webui.py /usr/local/bin/easel-provision-webui
 COPY start.sh /usr/local/bin/easel-stack-start
+COPY install-apps.sh /usr/local/bin/easel-install-apps
 COPY nginx-stack.conf /opt/easel-stack/nginx-stack.conf
 RUN chmod +x /usr/local/bin/easel-fetch-model /usr/local/bin/easel-provision-webui \
-              /usr/local/bin/easel-stack-start
+              /usr/local/bin/easel-stack-start /usr/local/bin/easel-install-apps
 
 # Defaults: the model validated on 2026-12-01 (see README.md in this folder).
 ENV LLM_URL=https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF/resolve/main/Huihui-Qwen3.8-27B-abliterated-UD-Q4_K_XL.gguf \
@@ -101,7 +80,12 @@ ENV LLM_URL=https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF
     MMPROJ_URL=https://huggingface.co/huihui-ai/Huihui-Qwen3.8-27B-abliterated-GGUF/resolve/main/mmproj-model-bf16.gguf \
     LLM_CTX=32768 \
     STACK_PORT=8080 \
-    INSTALL_SAGE=false
+    INSTALL_SAGE=false \
+    EASEL_REPO=https://github.com/tcpassos/easel \
+    EASEL_REF=main \
+    DANBOORU_REPO=https://github.com/tcpassos/mcp-danbooru-characters \
+    DANBOORU_REF=master \
+    FASTEMBED_CACHE_PATH=/workspace/fastembed-cache
 
 EXPOSE 8080
 

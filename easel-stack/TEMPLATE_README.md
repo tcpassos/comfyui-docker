@@ -10,7 +10,7 @@ Open WebUI ──MCP──> easel ──> ComfyUI (modelo de imagem Anima)
            └─MCP──> mcp-danbooru (tags e personagens do Danbooru)
 ```
 
-Imagem: `tcpassos/easel-stack:0.1.4`
+Imagem: `tcpassos/easel-stack:0.2.0`. O easel e o mcp-danbooru são instalados do GitHub a cada boot, na versão de `EASEL_REF` e `DANBOORU_REF` (padrão `main` e `master`): para atualizar, faça o push e reinicie o pod.
 
 ## Como usar
 
@@ -80,6 +80,7 @@ Para um LoRA avulso não é preciso nada disso: peça no chat para instalar pelo
 
 ```
 models/        LLM, projetor e modelos do ComfyUI (loras/, diffusion_models/, ...)
+apps/          easel e mcp-danbooru instalados (um por commit)
 easel/         gerações e imagens
 open-webui/    chats, usuários e configurações
 logs/          fetch, llama, easel, danbooru, open-webui, provision

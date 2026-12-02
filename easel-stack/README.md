@@ -13,30 +13,33 @@ Open WebUI ──MCP──> easel 127.0.0.1:8765/mcp ──> ComfyUI 127.0.0.1:8
 
 Only port 8080 is meant to be exposed. ComfyUI, the LLM, easel's `/mcp` and
 mcp-danbooru stay inside. mcp-danbooru
-([tcpassos/mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters),
-pinned by the `MCP_DANBOORU_REF` build arg) serves the Danbooru tag tools and character
-lookups, filtered to appearance and ordinary clothing; its embedding model is fetched
-at build time.
+([tcpassos/mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters))
+serves the Danbooru tag tools and character lookups, filtered to appearance and
+ordinary clothing.
+
+## easel and mcp-danbooru are installed on boot
+
+The image holds the heavy runtime only (ComfyUI, llama-server, Open WebUI). On every
+boot, `easel-install-apps` resolves `EASEL_REF` and `DANBOORU_REF` (a branch, a tag
+or a commit) to a commit and installs each app from GitHub into
+`/workspace/apps/`, unless that commit is already installed. The second boot at the
+same commits takes about a second; without network, the installed version is used.
+
+To ship a change to easel or mcp-danbooru: push it, then restart the pod (or create
+a new one). Rebuild the image only when the runtime changes. Pin the refs to a tag or
+a commit in the template to know exactly what every pod runs; leave them on `main` /
+`master` to follow the latest push.
 
 ## Build
 
-The easel repository is private, so it is passed as a named build context instead of
-being cloned:
-
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f easel-stack/Dockerfile \
-    --build-context easel=../easel \
-    -t tcpassos/easel-stack:0.1.0 easel-stack
+docker build -f easel-stack/Dockerfile -t tcpassos/easel-stack:0.2.0 easel-stack
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.1.0`), `CUDA_ARCHS` (default
 `80;86;89;90;120`), `BUILD_JOBS` (default 4), `OPEN_WEBUI_VERSION` (default `0.13.5`),
 `BASE_IMAGE`.
-
-**Publishing the image publishes easel's code.** The image contains `/opt/easel`
-(source, model packages, vocabulary, skills). Push it to a private repository unless
-easel is meant to be public.
 
 ## Run on Runpod
 
@@ -66,6 +69,8 @@ admin account and the easel model, so nobody else can claim the first sign-up.
 | `HF_TOKEN` | — | For gated Hugging Face files |
 | `EASEL_RENDER_WAIT` | `90` | Seconds `render` waits before returning "running" |
 | `STACK_PORT` | `8080` | Public port |
+| `EASEL_REF`, `EASEL_REPO` | `main`, `https://github.com/tcpassos/easel` | easel version installed on boot: branch, tag or commit |
+| `DANBOORU_REF`, `DANBOORU_REPO` | `master`, `https://github.com/tcpassos/mcp-danbooru-characters` | mcp-danbooru version installed on boot |
 
 Generated once and kept on the volume: easel's and mcp-danbooru's HTTP tokens
 (`/workspace/easel/http-token`, `/workspace/easel/danbooru-token`) and Open WebUI's
@@ -75,6 +80,7 @@ secret key.
 
 ```
 /workspace/models/       the LLM and its projector
+/workspace/apps/         easel and mcp-danbooru, installed from GitHub
 /workspace/easel/        generations and images
 /workspace/open-webui/   chats, users, settings
 /workspace/logs/         fetch, llama, easel, danbooru, open-webui, provision

@@ -82,20 +82,37 @@ export LLM_FILE MMPROJ_FILE LLM_ALIAS
     wait
 ) &
 
-# ----- 2. easel ---------------------------------------------------------------
+# ----- 2. easel, installed from GitHub at EASEL_REF -----------------------------
+# Before anything that needs it: the default image model's file list comes from
+# easel's model package, and the base entrypoint reads it from /opt/baked-config.json.
+APPS="$WORKSPACE/apps"
+say "installing easel ($EASEL_REF)"
+easel-install-apps easel >> "$LOGS/install.log" 2>&1 \
+    || { say "easel install failed, see $LOGS/install.log"; tail -5 "$LOGS/install.log"; }
+EASEL_HOME="$APPS/easel"
+[[ -f "$EASEL_HOME/models/anima/comfyforge.json" ]] \
+    && cp "$EASEL_HOME/models/anima/comfyforge.json" /opt/baked-config.json
+export EASEL_SKILL="$EASEL_HOME/skills/generate-image/SKILL.md"
+
 say "starting easel"
 keep_running easel env \
     EASEL_TRANSPORT=http EASEL_HTTP_HOST=127.0.0.1 EASEL_HTTP_PORT=8765 \
     EASEL_PUBLIC_URL="$PUBLIC_URL" EASEL_COMFYUI_URL=http://127.0.0.1:8188 \
     EASEL_DATA_DIR="$EASEL_DATA" EASEL_RENDER_WAIT="${EASEL_RENDER_WAIT:-90}" \
     EASEL_COMFYUI_MODELS_DIR="$MODELS" \
-    /opt/easel/.venv/bin/python -m easel.server
+    "$EASEL_HOME/.venv/bin/python" -m easel.server
 
-# ----- 2b. mcp-danbooru: tag tools and character lookups (filtered) -------------
-say "starting mcp-danbooru"
-keep_running danbooru env \
-    DANBOORU_TRANSPORT=http DANBOORU_HTTP_HOST=127.0.0.1 DANBOORU_HTTP_PORT=8766 \
-    /opt/mcp-danbooru/bin/mcp-danbooru
+# ----- 2b. mcp-danbooru, installed from GitHub at DANBOORU_REF ------------------
+(
+    say "installing mcp-danbooru ($DANBOORU_REF)"
+    easel-install-apps danbooru >> "$LOGS/install.log" 2>&1 \
+        || { say "mcp-danbooru install failed, see $LOGS/install.log"; exit 1; }
+    say "starting mcp-danbooru"
+    keep_running danbooru env \
+        DANBOORU_TRANSPORT=http DANBOORU_HTTP_HOST=127.0.0.1 DANBOORU_HTTP_PORT=8766 \
+        "$APPS/mcp-danbooru/bin/mcp-danbooru"
+    wait
+) &
 
 # ----- 3. Open WebUI, its setup, then the public port --------------------------
 say "starting Open WebUI"

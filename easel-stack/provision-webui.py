@@ -25,7 +25,7 @@ EASEL_TOKEN = os.environ["EASEL_HTTP_TOKEN"]
 DANBOORU_MCP = os.environ.get("DANBOORU_MCP_URL", "http://127.0.0.1:8766/mcp")
 DANBOORU_TOKEN = os.environ.get("DANBOORU_HTTP_TOKEN", "")
 LLM_ID = os.environ.get("LLM_ALIAS", "easel-llm")
-SKILL = os.environ.get("EASEL_SKILL", "/opt/easel/skills/generate-image/SKILL.md")
+SKILL = os.environ.get("EASEL_SKILL", "/workspace/apps/easel/skills/generate-image/SKILL.md")
 
 CHAT_RULES = """
 
