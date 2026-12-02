@@ -27,6 +27,13 @@ if [[ -z "${LLM_URL:-}" ]]; then
     exit 1
 fi
 
+# "none" clears a variable. A template cannot be overridden with an empty value
+# (Runpod drops it), so a pod that swaps the LLM needs a way to drop the template's
+# hash and vision projector, which belong to the template's own model.
+for var in LLM_SHA256 MMPROJ_URL MMPROJ_SHA256 LLM_EXTRA_ARGS; do
+    [[ "${!var:-}" == "none" ]] && export "$var="
+done
+
 # ----- Secrets that must survive a restart: generated once, kept on the volume --
 secret() {  # secret <file> -> prints the value, creating it on first use
     local f="$1"

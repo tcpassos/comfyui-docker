@@ -40,6 +40,9 @@ The image is the runtime only. Two things are chosen outside it:
   The model the stack was validated with is in
   [`presets/huihui-qwen3.8-27b-abliterated.env`](presets/huihui-qwen3.8-27b-abliterated.env);
   the Runpod template carries the same values.
+  `presets/index.json` lists the tested models for tools (comfyforge's "Chat model"
+  picker reads it): label, disk and VRAM of each `.env` file, and which one the
+  template carries. The values themselves live only in the `.env` files.
 - **What ComfyUI installs** comes from the config, by the base image's rule:
   `CONFIG_URL`, then `/workspace/config.json`, then a config baked into the image.
   Without any of them the pod stops. The stack installs nothing on its own.
@@ -56,7 +59,7 @@ instead.
 
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f easel-stack/Dockerfile -t tcpassos/easel-stack:0.3.0 easel-stack
+docker build -f easel-stack/Dockerfile -t tcpassos/easel-stack:0.3.1 easel-stack
 ```
 
 Run it outside Runpod with the preset and a config:
@@ -66,7 +69,7 @@ docker run --gpus all -p 8080:8080 -v easel:/workspace \
     --env-file easel-stack/presets/huihui-qwen3.8-27b-abliterated.env \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/easel/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
-    tcpassos/easel-stack:0.3.0
+    tcpassos/easel-stack:0.3.1
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.1.0`), `CUDA_ARCHS` (default
@@ -110,6 +113,10 @@ passed to ComfyUI's process, but they are on the same volume.
 | `STACK_PORT` | `8080` | Public port |
 | `EASEL_REF`, `EASEL_REPO` | `main`, `https://github.com/tcpassos/easel` | easel version installed on boot: branch, tag or commit |
 | `DANBOORU_REF`, `DANBOORU_REPO` | `master`, `https://github.com/tcpassos/mcp-danbooru-characters` | mcp-danbooru version installed on boot |
+
+`LLM_SHA256`, `MMPROJ_URL`, `MMPROJ_SHA256` and `LLM_EXTRA_ARGS` accept `none`, which
+means empty. Runpod drops an override with an empty value, so `none` is how a pod drops
+the template's hash and projector when it sets another `LLM_URL`.
 
 Generated once and kept on the volume: easel's and mcp-danbooru's HTTP tokens
 (`/workspace/easel/http-token`, `/workspace/easel/danbooru-token`) and Open WebUI's

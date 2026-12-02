@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "template_default": "huihui-qwen3.8-27b-abliterated",
+  "presets": [
+    {
+      "id": "huihui-qwen3.8-27b-abliterated",
+      "file": "huihui-qwen3.8-27b-abliterated.env",
+      "label": "Huihui Qwen3.8 27B (Q4, vision)",
+      "note": "Abliterated: its refusals depend on the chat's instructions only.",
+      "disk_gb": 18.3,
+      "vram_gb": 20,
+      "tested_on": "A40 (48 GB), 2026-12-01"
+    }
+  ]
+}

@@ -10,7 +10,7 @@ Open WebUI ──MCP──> easel ──> ComfyUI (modelo de imagem Anima)
            └─MCP──> mcp-danbooru (tags e personagens do Danbooru)
 ```
 
-Imagem: `tcpassos/easel-stack:0.3.0`. O easel e o mcp-danbooru são instalados do GitHub a cada boot, na versão de `EASEL_REF` e `DANBOORU_REF`: para atualizar, faça o push e reinicie o pod.
+Imagem: `tcpassos/easel-stack:0.3.1`. O easel e o mcp-danbooru são instalados do GitHub a cada boot, na versão de `EASEL_REF` e `DANBOORU_REF`: para atualizar, faça o push e reinicie o pod.
 
 ## Como usar
 
@@ -69,8 +69,9 @@ na mesma versão de `EASEL_REF`.
 ### Trocar o LLM
 
 O modelo precisa ser GGUF, suportar chamada de ferramentas no template de chat e caber
-em ~42 GB junto com o contexto. Troque `LLM_URL`, `MMPROJ_URL` e `LLM_SHA256` (ou apague
-o hash). Cada modelo novo precisa ser testado: o comportamento, inclusive as recusas,
+em ~42 GB junto com o contexto. Troque `LLM_URL` e `MMPROJ_URL`, e ponha `none` em
+`LLM_SHA256` (ou o hash do modelo novo). Sem projetor de visão, ponha `none` em
+`MMPROJ_URL`. O valor `none` existe porque o Runpod ignora um override vazio. Cada modelo novo precisa ser testado: o comportamento, inclusive as recusas,
 muda de um para outro.
 
 ### Modelos e LoRAs fixos com o comfyforge
