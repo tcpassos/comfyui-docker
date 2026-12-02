@@ -77,7 +77,7 @@ secret key.
 /workspace/models/       the LLM and its projector
 /workspace/easel/        generations and images
 /workspace/open-webui/   chats, users, settings
-/workspace/logs/         fetch, llama, easel, open-webui, provision
+/workspace/logs/         fetch, llama, easel, danbooru, open-webui, provision
 /workspace/comfyforge-boot.log   ComfyUI provisioning (from the base image)
 ```
 
