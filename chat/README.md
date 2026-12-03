@@ -88,6 +88,9 @@ There is nothing to configure at deploy. The rules:
   account; without it, anonymously.
 - **Downloads** are never made by an integration. The LLM shows what it found, and
   easel's `install_file` downloads the file the user picked, after a confirmation.
+- **Images name what they used.** A generated PNG, both the one in the chat and the one
+  in ComfyUI's `output` folder, says which Civitai model and LoRAs made it, so Civitai
+  links them when you upload the image there. It still opens in ComfyUI as a workflow.
 
 Tool servers and skills you add yourself in Open WebUI (External Tools, Workspace >
 Skills) are kept across restarts, and so are starter prompts you edit.
@@ -110,7 +113,7 @@ kept.
 
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.3.3 chat
+docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.3.4 chat
 ```
 
 Run it outside Runpod with the preset and a config:
@@ -120,7 +123,7 @@ docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
     --env-file chat/presets/huihui-qwen3.8-27b-abliterated.env \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/easel/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
-    tcpassos/comfyui-cloud-chat:0.3.3
+    tcpassos/comfyui-cloud-chat:0.3.4
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.1.0`), `CUDA_ARCHS` (default

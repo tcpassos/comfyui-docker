@@ -127,7 +127,7 @@ keep_running easel env \
     EASEL_TRANSPORT=http EASEL_HTTP_HOST=127.0.0.1 EASEL_HTTP_PORT=8765 \
     EASEL_PUBLIC_URL="$PUBLIC_URL" EASEL_COMFYUI_URL=http://127.0.0.1:8188 \
     EASEL_DATA_DIR="$EASEL_DATA" EASEL_RENDER_WAIT="${EASEL_RENDER_WAIT:-90}" \
-    EASEL_COMFYUI_MODELS_DIR="$MODELS" \
+    EASEL_COMFYUI_MODELS_DIR="$MODELS" EASEL_COMFYUI_OUTPUT_DIR="$WORKSPACE/output" \
     "$EASEL_HOME/.venv/bin/python" -m easel.server
 
 # ----- 2b. mcp-danbooru, installed from GitHub at DANBOORU_REF ------------------
