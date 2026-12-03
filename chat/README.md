@@ -110,7 +110,7 @@ kept.
 
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.3.2 chat
+docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.3.3 chat
 ```
 
 Run it outside Runpod with the preset and a config:
@@ -120,7 +120,7 @@ docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
     --env-file chat/presets/huihui-qwen3.8-27b-abliterated.env \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/easel/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
-    tcpassos/comfyui-cloud-chat:0.3.2
+    tcpassos/comfyui-cloud-chat:0.3.3
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.1.0`), `CUDA_ARCHS` (default
