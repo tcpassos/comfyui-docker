@@ -34,6 +34,9 @@ DATA = os.environ.get("OWUI_DATA", "/workspace/open-webui")
 EASEL_MCP = os.environ.get("EASEL_MCP_URL", "http://127.0.0.1:8765/mcp")
 EASEL_TOKEN = os.environ["EASEL_HTTP_TOKEN"]
 DANBOORU_MCP = os.environ.get("DANBOORU_MCP_URL", "http://127.0.0.1:8766/mcp")
+# Integration servers the plugin starts as a process: the stack runs the same one
+# (start.sh) and the chat reaches it here.
+LOCAL_SERVERS = {"civitai": "http://127.0.0.1:8767/mcp"}
 DANBOORU_TOKEN = os.environ.get("DANBOORU_HTTP_TOKEN", "")
 LLM_ID = os.environ.get("LLM_ALIAS", "easel-llm")
 SKILL = os.environ.get("EASEL_SKILL", "/workspace/apps/easel/skills/generate-image/SKILL.md")
@@ -93,8 +96,9 @@ def load_integrations() -> list[dict]:
                         (state on a new volume), suggestions ([{title, detail, prompt}])
       SKILL.md          front matter (name, description) and how to use the tools
 
-    The server's address is the `url` of the entry with the folder's name in easel's
-    .mcp.json, the same one the plugin connects to. A broken folder is skipped with a
+    The server is the entry with the folder's name in easel's .mcp.json, the same one
+    the plugin uses: its `url`, or, when the plugin starts it as a process, the address
+    the stack runs that process at (LOCAL_SERVERS). A broken folder is skipped with a
     warning: the chat must still open.
     """
     found = []
@@ -114,9 +118,10 @@ def load_integrations() -> list[dict]:
                 raise ValueError("the folder name is not a usable id")
             with open(os.path.join(folder, "integration.json"), encoding="utf-8") as f:
                 cfg = json.load(f)
-            url, tools = str((servers.get(sid) or {}).get("url", "")), cfg.get("tools")
+            entry, tools = servers.get(sid) or {}, cfg.get("tools")
+            url = str(entry.get("url") or (entry.get("command") and LOCAL_SERVERS.get(sid)) or "")
             if not re.match(r"https?://\S+$", url):
-                raise ValueError(f"no server '{sid}' with a url in easel's .mcp.json")
+                raise ValueError(f"no server '{sid}' the chat can reach in easel's .mcp.json")
             if not isinstance(tools, list) or not tools \
                     or not all(isinstance(t, str) and t for t in tools):
                 raise ValueError("tools must be a list of tool names")

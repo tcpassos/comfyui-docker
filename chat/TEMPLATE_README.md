@@ -12,7 +12,7 @@ navegador ── :8080 ──  chat (Open WebUI, com login) ──> LLM ──> 
                                                          └──> busca no Civitai (só leitura)
 ```
 
-Imagem: `tcpassos/comfyui-cloud-chat:0.3.4`, construída sobre `tcpassos/comfyui-cloud`.
+Imagem: `tcpassos/comfyui-cloud-chat:0.3.5`, construída sobre `tcpassos/comfyui-cloud`.
 
 ## Como usar
 
@@ -72,6 +72,7 @@ As do template sem chat valem igual: `CONFIG_URL`, `HF_TOKEN`, `CIVITAI_TOKEN`,
 | `LLM_EXTRA_ARGS` | `--no-reasoning-preserve -ctk q8_0 -ctv q8_0` | Flags extras do llama-server |
 | `CONFIG_URL` | config do Anima | Tudo o que o ComfyUI instala: modelos, LoRAs e nós (veja abaixo). **Obrigatória** num volume novo |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | — | Para downloads restritos e para as buscas do chat (veja "Busca no Civitai"). Use secrets |
+| `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: as buscas no Civitai seguem o nível de navegação da conta do `CIVITAI_TOKEN` |
 
 A imagem não traz nenhum modelo escolhido: o LLM vem das variáveis acima e o modelo de
 imagem vem do config.
@@ -91,10 +92,13 @@ Vem ligada, sem nada para configurar. O LLM só consegue ler: buscar modelos e i
 abrir os dados de uma imagem. Ele não posta, não comenta e não baixa nada sozinho; o
 download é feito depois que você escolhe e confirma.
 
-- **Com `CIVITAI_TOKEN` no pod**, as buscas são feitas com a sua conta. O chat libera
-  só 7 das 55 ferramentas do Civitai, todas de leitura; mesmo assim, prefira uma chave
-  só de leitura.
+- **Com `CIVITAI_TOKEN` no pod**, as buscas são feitas com a chave da sua conta. O
+  servidor de busca roda dentro do pod só com as 7 ferramentas de leitura do Civitai;
+  as que postam, comentam ou mandam mensagem não existem nele.
 - **Sem a chave**, as buscas são anônimas.
+- **O resultado é o que qualquer visitante vê**, com ou sem chave. Para seguir o nível
+  de navegação salvo na sua conta (inclusive conteúdo adulto, se a conta permitir),
+  defina `CIVITAI_ACCOUNT_LEVEL=true` junto com a chave.
 - **Para desligar:** no chat, Admin Panel > Settings > External Tools. A escolha fica
   guardada no volume. Ali também há a busca no Hugging Face, que vem desligada.
 

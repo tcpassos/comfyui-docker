@@ -11,7 +11,8 @@ browser ── :8080 nginx ─┬─ /         Open WebUI (login)  ──> llama
                         └─ /images/  generated images (signed URLs)
 Open WebUI ──MCP──> easel 127.0.0.1:8765/mcp ──> ComfyUI
            ├─MCP──> mcp-danbooru 127.0.0.1:8766/mcp  (tags, characters)
-           └─MCP──> integrations (Civitai, Hugging Face: read only)
+           ├─MCP──> Civitai search 127.0.0.1:8767/mcp  (read only, comes with easel)
+           └─MCP──> Hugging Face's server  (read only)
 ```
 
 On Runpod it is the template **ComfyUI One-Click Deploy + Chat**.
@@ -80,12 +81,15 @@ There is nothing to configure at deploy. The rules:
 - **On or off** is a switch in the chat: Admin Panel > Settings > External Tools. The
   choice is kept on the volume. It takes full effect on the next restart, which also
   adds or removes the integration's instructions and starter prompts.
-- **Only reading.** The list of allowed tools is set again on every boot. Civitai's
-  server has 55 tools, and with a token most of them act on the account (post, comment,
-  message, delete); the chat gets 7 that read. That list is the only thing between the
-  LLM and the rest when a token is set, so prefer a read-only token.
-- **The token** is the pod's own. With `CIVITAI_TOKEN` set, searches run as that
-  account; without it, anonymously.
+- **Only reading.** The Civitai server is the one that comes with easel
+  (`vendor/civitai-mcp-server.mjs`, a build of Civitai's own), run inside the pod with
+  only its 7 tools that search and read. The other 48, which post, comment, message and
+  delete, do not exist in it. The chat's list of allowed tools is set again on every
+  boot as a second barrier.
+- **The token** is the pod's own. With `CIVITAI_TOKEN` set, searches run with that
+  account's key; without it, anonymously. Either way the results are what anyone sees,
+  unless you set `CIVITAI_ACCOUNT_LEVEL=true`: then they follow the browsing level
+  saved in that account, mature content included when the account allows it.
 - **Downloads** are never made by an integration. The LLM shows what it found, and
   easel's `install_file` downloads the file the user picked, after a confirmation.
 - **Images name what they used.** A generated PNG, both the one in the chat and the one
@@ -113,7 +117,7 @@ kept.
 
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.3.4 chat
+docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.3.5 chat
 ```
 
 Run it outside Runpod with the preset and a config:
@@ -123,7 +127,7 @@ docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
     --env-file chat/presets/huihui-qwen3.8-27b-abliterated.env \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/easel/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
-    tcpassos/comfyui-cloud-chat:0.3.4
+    tcpassos/comfyui-cloud-chat:0.3.5
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.1.0`), `CUDA_ARCHS` (default
@@ -172,6 +176,7 @@ a restart, not a new image:
 | `EASEL_MODEL` | `anima` | The model package the chat draws with. The config must install its files: each package ships them as `models/<name>/comfyforge.json` in the easel repository. An unknown name stops the boot and lists the ones available |
 | `EASEL_REF`, `EASEL_REPO` | `main`, `https://github.com/tcpassos/easel` | easel version installed on boot: branch, tag or commit |
 | `DANBOORU_REF`, `DANBOORU_REPO` | `master`, `https://github.com/tcpassos/mcp-danbooru-characters` | mcp-danbooru version installed on boot |
+| `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level saved in the `CIVITAI_TOKEN` account, instead of what anyone sees |
 | `EASEL_RENDER_WAIT` | `90` | Seconds a render waits before answering "running" |
 | `STACK_PORT` | `8080` | The chat's port |
 

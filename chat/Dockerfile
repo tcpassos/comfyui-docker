@@ -11,8 +11,8 @@
 #  change to either needs a push and a pod restart, not a new image.
 #
 #  Public ports: 8080 (Open WebUI, with its own login, and /images/ from easel) and
-#  8188 (ComfyUI, as in the base image). llama-server (8000), easel's /mcp (8765)
-#  and mcp-danbooru (8766) stay inside.
+#  8188 (ComfyUI, as in the base image). llama-server (8000), easel's /mcp (8765),
+#  mcp-danbooru (8766) and the Civitai search server (8767) stay inside.
 # =============================================================================
 
 ARG BASE_IMAGE=tcpassos/comfyui-cloud:latest
@@ -40,6 +40,9 @@ RUN cmake -B build \
     && cmake --build build --target llama-server -j"${BUILD_JOBS}" \
     && install -D build/bin/llama-server /out/llama-server
 
+# ----- node, to run the Civitai search server that comes with easel ------------
+FROM node:22-slim AS node
+
 # ----- the stack --------------------------------------------------------------
 FROM ${BASE_IMAGE}
 
@@ -65,6 +68,9 @@ RUN uv venv /opt/open-webui --python 3.12 \
         "open-webui==${OPEN_WEBUI_VERSION}" \
     && /opt/open-webui/bin/python -c "import open_webui" \
     && python3 -c "import torch; assert torch.version.cuda, 'system torch lost CUDA'"
+
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+RUN node --version
 
 COPY fetch-model.py /usr/local/bin/easel-fetch-model
 COPY provision-webui.py /usr/local/bin/easel-provision-webui
