@@ -4,8 +4,9 @@
 - creates the admin account (WEBUI_ADMIN_EMAIL / WEBUI_ADMIN_PASSWORD, or a generated
   password saved to $OWUI_DATA/admin-credentials.txt) and then closes sign-up;
 - registers easel and mcp-danbooru as MCP tool servers, with their bearer tokens;
-- registers the integrations that ship in the image (integrations/<id>/): a remote MCP
-  server limited to a list of tools, plus a skill that tells the LLM how to use it;
+- registers the integrations that come with easel (its skills/<id>/ folders that hold
+  an integration.json): a remote MCP server limited to a list of tools, plus a skill
+  that tells the LLM how to use it;
 - creates or updates the "easel" model: the LLM plus those tools and skills, native
   function calling, vision on, the generate-image skill as its system prompt, and
   starter prompts for the empty chat screen;
@@ -36,9 +37,12 @@ DANBOORU_MCP = os.environ.get("DANBOORU_MCP_URL", "http://127.0.0.1:8766/mcp")
 DANBOORU_TOKEN = os.environ.get("DANBOORU_HTTP_TOKEN", "")
 LLM_ID = os.environ.get("LLM_ALIAS", "easel-llm")
 SKILL = os.environ.get("EASEL_SKILL", "/workspace/apps/easel/skills/generate-image/SKILL.md")
-INTEGRATIONS = os.environ.get("EASEL_INTEGRATIONS_DIR", "/opt/easel-stack/integrations")
-# The easel checkout holds the skill; the active model package is next to it.
+# The easel checkout holds the skill; the active model package is next to it, and so
+# are the integrations: a skill folder with an integration.json, for a server that
+# easel's .mcp.json names.
 EASEL_HOME = os.path.dirname(os.path.dirname(os.path.dirname(SKILL)))
+INTEGRATIONS = os.path.join(EASEL_HOME, "skills")
+MCP_JSON = os.path.join(EASEL_HOME, ".mcp.json")
 MODEL_YAML = os.path.join(EASEL_HOME, "models", os.environ.get("EASEL_MODEL", "anima"), "model.yaml")
 STATE = os.path.join(DATA, "easel-provision.json")
 # Older messages are summarised once a conversation fills this share of the LLM's
@@ -82,33 +86,37 @@ def suggestion(item) -> dict | None:
 
 
 def load_integrations() -> list[dict]:
-    """The integrations in the image, one folder each:
+    """The integrations of this version of easel, one skill folder each:
 
-      integration.json  name, url (streamable-HTTP MCP endpoint), tools (the only tools
-                        the chat may call), token_env (variable holding its bearer
-                        token, used when set), enabled (state on a new volume),
-                        suggestions ([{title, detail, prompt}])
+      integration.json  name, tools (the only tools the chat may call), token_env
+                        (variable holding its bearer token, used when set), enabled
+                        (state on a new volume), suggestions ([{title, detail, prompt}])
       SKILL.md          front matter (name, description) and how to use the tools
 
-    A broken folder is skipped with a warning: the chat must still open.
+    The server's address is the `url` of the entry with the folder's name in easel's
+    .mcp.json, the same one the plugin connects to. A broken folder is skipped with a
+    warning: the chat must still open.
     """
     found = []
     try:
         names = sorted(os.listdir(INTEGRATIONS))
-    except OSError:
+        with open(MCP_JSON, encoding="utf-8") as f:
+            servers = json.load(f).get("mcpServers") or {}
+    except (OSError, ValueError) as exc:
+        warn(f"no integrations from {EASEL_HOME}: {exc}")
         return found
     for sid in names:
         folder = os.path.join(INTEGRATIONS, sid)
-        if not os.path.isdir(folder):
+        if not os.path.isfile(os.path.join(folder, "integration.json")):
             continue
         try:
             if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", sid) or sid in ("easel", "danbooru"):
                 raise ValueError("the folder name is not a usable id")
             with open(os.path.join(folder, "integration.json"), encoding="utf-8") as f:
                 cfg = json.load(f)
-            url, tools = str(cfg.get("url", "")), cfg.get("tools")
+            url, tools = str((servers.get(sid) or {}).get("url", "")), cfg.get("tools")
             if not re.match(r"https?://\S+$", url):
-                raise ValueError(f"bad url {url!r}")
+                raise ValueError(f"no server '{sid}' with a url in easel's .mcp.json")
             if not isinstance(tools, list) or not tools \
                     or not all(isinstance(t, str) and t for t in tools):
                 raise ValueError("tools must be a list of tool names")
@@ -229,7 +237,7 @@ def register_servers(token: str, integrations: list[dict], state: dict) -> None:
         .get("TOOL_SERVER_CONNECTIONS") or []
     before = {server_id(c): c for c in existing}
     ours = {"easel", "danbooru"} | {i["id"] for i in integrations}
-    # An integration that left the image takes its server with it.
+    # An integration that left easel takes its server with it.
     gone = set(state.get("servers", [])) - ours
     servers = [{
         "url": EASEL_MCP, "path": "", "type": "mcp",

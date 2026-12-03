@@ -58,13 +58,15 @@ from that file (`comfyforge init --from`) and use its URL instead.
 
 ## Integrations
 
-An integration gives the LLM a remote service to read from. Each one is a folder in
-[`integrations/`](integrations/):
+An integration gives the LLM a remote service to read from. They come with easel, at
+the version in `EASEL_REF`: a server in its `.mcp.json` and a skill folder with the
+same name.
 
 ```
-integrations/civitai/
-  integration.json   the MCP server, the only tools the chat may call, the variable
-                     that holds its token, whether it starts on, starter prompts
+.mcp.json            the MCP server's address (the one easel's plugin connects to)
+skills/civitai/
+  integration.json   the only tools the chat may call, the variable that holds its
+                     token, whether it starts on, starter prompts
   SKILL.md           how the LLM uses those tools
 ```
 

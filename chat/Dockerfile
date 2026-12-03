@@ -71,7 +71,6 @@ COPY provision-webui.py /usr/local/bin/easel-provision-webui
 COPY start.sh /usr/local/bin/easel-stack-start
 COPY install-apps.sh /usr/local/bin/easel-install-apps
 COPY nginx-stack.conf /opt/easel-stack/nginx-stack.conf
-COPY integrations /opt/easel-stack/integrations
 RUN chmod +x /usr/local/bin/easel-fetch-model /usr/local/bin/easel-provision-webui \
               /usr/local/bin/easel-stack-start /usr/local/bin/easel-install-apps
 
