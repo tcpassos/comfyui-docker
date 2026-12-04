@@ -25,8 +25,12 @@ CHUNK = 8 << 20
 #: Bytes asked for in one request.
 PIECE = 64 << 20
 #: A connection under SLOW_RATE bytes a second over SLOW_WINDOW seconds is dropped.
+#: Each time, the window doubles for that piece, up to SLOW_WINDOW_MAX, so a link
+#: that is slow as a whole is not reconnected over and over.
 SLOW_WINDOW = 15.0
+SLOW_WINDOW_MAX = 120.0
 SLOW_RATE = 256 << 10
+_SLOW = "the connection was too slow"
 #: Requests in a row that may bring nothing before the download fails.
 ATTEMPTS = 3
 
@@ -68,9 +72,11 @@ def _download(url: str, part: str, size: int) -> None:
                 start, end = pieces.get_nowait()
             except queue.Empty:
                 return
-            empty = 0
+            empty, window = 0, SLOW_WINDOW
             while start <= end and not failed.is_set():
-                pos, why = _fetch_range(url, part, start, end)
+                pos, why = _fetch_range(url, part, start, end, window)
+                if why == _SLOW:
+                    window = min(window * 2, SLOW_WINDOW_MAX)
                 empty = 0 if pos > start else empty + 1
                 if empty >= ATTEMPTS:
                     errors.append(f"bytes {start}-{end}: {why or 'no data'}")
@@ -87,7 +93,8 @@ def _download(url: str, part: str, size: int) -> None:
         raise SystemExit("download failed: " + "; ".join(errors))
 
 
-def _fetch_range(url: str, part: str, start: int, end: int) -> tuple[int, str]:
+def _fetch_range(url: str, part: str, start: int, end: int,
+                 window: float = SLOW_WINDOW) -> tuple[int, str]:
     """Write bytes start..end into `part`. Returns the position reached and, when that
     is short of the end, why; the caller asks again from there."""
     pos = start
@@ -101,9 +108,9 @@ def _fetch_range(url: str, part: str, start: int, end: int) -> tuple[int, str]:
                 f.write(chunk)
                 pos += len(chunk)
                 now = time.monotonic()
-                if now - mark >= SLOW_WINDOW:
+                if now - mark >= window:
                     if pos - mark_pos < SLOW_RATE * (now - mark):
-                        return pos, "the connection was too slow"
+                        return pos, _SLOW
                     mark, mark_pos = now, pos
     except OSError as exc:
         return pos, str(exc) or type(exc).__name__
