@@ -1,22 +1,34 @@
 #!/usr/bin/env python3
-"""Download one file with parallel HTTP ranges, then check its size and sha256.
+"""Download one file in pieces over parallel connections, then check its size and sha256.
 
 usage: easel-fetch-model <url> <dest> [sha256]
 
 A single stream onto a Runpod volume (a network filesystem) writes at a few MB/s;
-parallel ranges written in place reach ~180 MB/s. A file already at <dest> with the
-right size (and hash, when given) is kept. Set HF_TOKEN for a gated repository.
+parallel connections writing in place reach ~180 MB/s. The file is asked for in small
+pieces taken from a queue, and a connection that breaks or turns slow is dropped while
+its piece goes on from where it stopped: a host can slow an old connection to a
+trickle without closing it. A file already at <dest> with the right size (and hash,
+when given) is kept. Set HF_TOKEN for a gated repository.
 """
 from __future__ import annotations
 
 import hashlib
 import os
+import queue
 import sys
 import threading
+import time
 import urllib.request
 
 THREADS = int(os.environ.get("FETCH_THREADS", "12"))
 CHUNK = 8 << 20
+#: Bytes asked for in one request.
+PIECE = 64 << 20
+#: A connection under SLOW_RATE bytes a second over SLOW_WINDOW seconds is dropped.
+SLOW_WINDOW = 15.0
+SLOW_RATE = 256 << 10
+#: Requests in a row that may bring nothing before the download fails.
+ATTEMPTS = 3
 
 
 def _request(url: str, method: str = "GET", headers: dict | None = None):
@@ -25,7 +37,7 @@ def _request(url: str, method: str = "GET", headers: dict | None = None):
     if token and "huggingface.co" in url:
         headers["Authorization"] = f"Bearer {token}"
     return urllib.request.urlopen(urllib.request.Request(url, method=method, headers=headers),
-                                  timeout=60)
+                                  timeout=30)
 
 
 def _size(url: str) -> int:
@@ -44,38 +56,58 @@ def _sha256(path: str) -> str:
 def _download(url: str, part: str, size: int) -> None:
     with open(part, "wb") as f:
         f.truncate(size)
-    step = (size + THREADS - 1) // THREADS
+    pieces: queue.SimpleQueue[tuple[int, int]] = queue.SimpleQueue()
+    for start in range(0, size, PIECE):
+        pieces.put((start, min(size, start + PIECE) - 1))
     errors: list[str] = []
+    failed = threading.Event()
 
-    def work(i: int) -> None:
-        start = i * step
-        end = min(size, start + step) - 1
-        if start > end:
-            return
-        for attempt in range(3):
-            pos = start
+    def work() -> None:
+        while not failed.is_set():
             try:
-                with _request(url, headers={"Range": f"bytes={start}-{end}"}) as r, \
-                        open(part, "r+b") as f:
-                    f.seek(start)
-                    while chunk := r.read(CHUNK):
-                        f.write(chunk)
-                        pos += len(chunk)
-                if pos == end + 1:
+                start, end = pieces.get_nowait()
+            except queue.Empty:
+                return
+            empty = 0
+            while start <= end and not failed.is_set():
+                pos, why = _fetch_range(url, part, start, end)
+                empty = 0 if pos > start else empty + 1
+                if empty >= ATTEMPTS:
+                    errors.append(f"bytes {start}-{end}: {why or 'no data'}")
+                    failed.set()
                     return
-            except OSError as exc:
-                if attempt == 2:
-                    errors.append(f"range {i}: {exc}")
-        else:
-            errors.append(f"range {i}: incomplete")
+                start = pos
 
-    threads = [threading.Thread(target=work, args=(i,)) for i in range(THREADS)]
+    threads = [threading.Thread(target=work) for _ in range(min(THREADS, pieces.qsize()))]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
     if errors:
         raise SystemExit("download failed: " + "; ".join(errors))
+
+
+def _fetch_range(url: str, part: str, start: int, end: int) -> tuple[int, str]:
+    """Write bytes start..end into `part`. Returns the position reached and, when that
+    is short of the end, why; the caller asks again from there."""
+    pos = start
+    try:
+        with _request(url, headers={"Range": f"bytes={start}-{end}"}) as r,                 open(part, "r+b") as f:
+            if r.status != 206:
+                return pos, f"HTTP {r.status}"
+            f.seek(start)
+            mark, mark_pos = time.monotonic(), pos
+            while pos <= end and (chunk := r.read1(min(CHUNK, end + 1 - pos))):
+                f.write(chunk)
+                pos += len(chunk)
+                now = time.monotonic()
+                if now - mark >= SLOW_WINDOW:
+                    if pos - mark_pos < SLOW_RATE * (now - mark):
+                        return pos, "the connection was too slow"
+                    mark, mark_pos = now, pos
+    except OSError as exc:
+        return pos, str(exc) or type(exc).__name__
+    return pos, "" if pos == end + 1 else "the connection closed early"
 
 
 def main() -> None:
@@ -93,7 +125,7 @@ def main() -> None:
         print(f"[fetch] {dest} has the wrong sha256, downloading again", flush=True)
 
     part = dest + ".part"
-    print(f"[fetch] {url} -> {dest} ({size / 1e9:.1f} GB, {THREADS} ranges)", flush=True)
+    print(f"[fetch] {url} -> {dest} ({size / 1e9:.1f} GB, {THREADS} connections)", flush=True)
     _download(url, part, size)
     if want:
         got = _sha256(part)
