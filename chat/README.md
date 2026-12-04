@@ -173,7 +173,7 @@ a restart, not a new image:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `EASEL_MODEL` | `anima` | The model package the chat draws with. The config must install its files: each package ships them as `models/<name>/comfyforge.json` in the easel repository. An unknown name stops the boot and lists the ones available |
+| `EASEL_MODEL` | `anima` | The model package the chat draws with, optionally with one of the model files the package knows: `<package>:<variant>`, such as `krea2:turbo_nvfp4`. Without a variant, easel uses the first one whose file is installed. The config must install the files: each package ships them as `models/<name>/comfyforge.json` in the easel repository, and a variant with other files as `comfyforge.<variant>.json`. An unknown package or variant stops the boot and lists the ones available |
 | `EASEL_REF`, `EASEL_REPO` | `main`, `https://github.com/tcpassos/easel` | easel version installed on boot: branch, tag or commit |
 | `DANBOORU_REF`, `DANBOORU_REPO` | `master`, `https://github.com/tcpassos/mcp-danbooru-characters` | mcp-danbooru version installed on boot |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level saved in the `CIVITAI_TOKEN` account, instead of what anyone sees |

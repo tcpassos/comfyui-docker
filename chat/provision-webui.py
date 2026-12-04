@@ -46,7 +46,10 @@ SKILL = os.environ.get("EASEL_SKILL", "/workspace/apps/easel/skills/generate-ima
 EASEL_HOME = os.path.dirname(os.path.dirname(os.path.dirname(SKILL)))
 INTEGRATIONS = os.path.join(EASEL_HOME, "skills")
 MCP_JSON = os.path.join(EASEL_HOME, ".mcp.json")
-MODEL_YAML = os.path.join(EASEL_HOME, "models", os.environ.get("EASEL_MODEL", "anima"), "model.yaml")
+# EASEL_MODEL is <package> or <package>:<variant>; the folder is the package.
+MODEL_YAML = os.path.join(EASEL_HOME, "models",
+                          os.environ.get("EASEL_MODEL", "anima").partition(":")[0].strip(),
+                          "model.yaml")
 STATE = os.path.join(DATA, "easel-provision.json")
 # Older messages are summarised once a conversation fills this share of the LLM's
 # context (LLM_CTX, the value llama-server was started with).
