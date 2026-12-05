@@ -165,15 +165,17 @@ calls, both installed from GitHub on every boot, so a change to either needs a p
 a restart, not a new image:
 
 - **easel** ([tcpassos/easel](https://github.com/tcpassos/easel)) turns a request into
-  a ComfyUI render. It draws with one *model package* (a workflow, a prompt guide and
-  the list of files it needs), and ships the instructions the LLM follows.
+  a ComfyUI render. It has one *model package* per image model it knows (a workflow,
+  a prompt guide and the list of files the model needs), and ships the instructions the
+  LLM follows. Nothing names the model here: easel uses the one whose files the config
+  installed. With the files of more than one, the LLM chooses by what was asked, and
+  the user can name the model.
 - **mcp-danbooru** ([tcpassos/mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters))
   serves Danbooru tags and character lookups, filtered to appearance and ordinary
   clothing.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `EASEL_MODEL` | `anima` | The model package the chat draws with, optionally with one of the model files the package knows: `<package>:<variant>`, such as `krea2:turbo_nvfp4`. Without a variant, easel uses the first one whose file is installed. The config must install the files: each package ships them as `models/<name>/comfyforge.json` in the easel repository, and a variant with other files as `comfyforge.<variant>.json`. An unknown package or variant stops the boot and lists the ones available |
 | `EASEL_REF`, `EASEL_REPO` | `main`, `https://github.com/tcpassos/easel` | easel version installed on boot: branch, tag or commit |
 | `DANBOORU_REF`, `DANBOORU_REPO` | `master`, `https://github.com/tcpassos/mcp-danbooru-characters` | mcp-danbooru version installed on boot |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level saved in the `CIVITAI_TOKEN` account, instead of what anyone sees |
@@ -187,8 +189,8 @@ version is used. Pin the refs to a tag or a commit in the template to know exact
 every pod runs. When `EASEL_REF` is pinned, point `CONFIG_URL` at the model package's
 `comfyforge.json` of the same ref.
 
-The starter prompts on the chat's empty screen come from the model package
-(`suggestions` in its `model.yaml`) and from each integration that is on.
+The starter prompts on the chat's empty screen are the chat's own, which suit any
+image model, and those of each integration that is on.
 
 Generated once and kept on the volume: easel's and mcp-danbooru's HTTP tokens
 (`/workspace/easel/http-token`, `/workspace/easel/danbooru-token`) and Open WebUI's

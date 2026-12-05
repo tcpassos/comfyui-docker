@@ -132,11 +132,12 @@ Para um LoRA avulso não é preciso nada disso: peça no chat.
 
 O chat usa dois programas pequenos, instalados do GitHub a cada boot: o **easel**, que
 transforma o pedido numa geração do ComfyUI, e o **mcp-danbooru**, que consulta tags e
-personagens. Você só mexe nisso para fixar uma versão ou trocar o modelo de imagem.
+personagens. Você só mexe nisso para fixar uma versão. O modelo de imagem não é
+configurado aqui: o chat desenha com o modelo cujos arquivos o config instalou. Com
+arquivos de mais de um modelo, o chat escolhe pelo pedido, e você pode dizer qual quer.
 
 | Variável | No template | Para quê |
 |---|---|---|
-| `EASEL_MODEL` | `anima` | Modelo de imagem com que o chat desenha. Aceita também `<pacote>:<variante>` para fixar um dos arquivos que o pacote conhece, como `krea2:turbo_nvfp4`; sem variante, vale o primeiro arquivo instalado. Os arquivos precisam estar no config |
 | `EASEL_REF`, `DANBOORU_REF` | uma tag ou commit | Versão do easel e do mcp-danbooru |
 
 O `CONFIG_URL` do template é
@@ -168,7 +169,7 @@ comfyforge-boot.log   instalação dos modelos do ComfyUI
 | A porta 8080 não abre | `/workspace/logs/provision.log` e `open-webui.log`. A porta só abre depois que o chat foi configurado |
 | O chat responde mas não gera imagem | `/workspace/logs/easel.log` e `comfyforge-boot.log` (modelo de imagem faltando?) |
 | O LLM não sobe | `/workspace/logs/fetch.log` (download ou hash) e `llama.log` (VRAM) |
-| O pod reinicia logo no início | Logs do pod: falta `LLM_URL`, falta `CONFIG_URL` num volume novo, o pacote ou a variante de `EASEL_MODEL` não existe nessa versão do easel, ou a instalação do easel falhou (`/workspace/logs/install.log`) |
+| O pod reinicia logo no início | Logs do pod: falta `LLM_URL`, falta `CONFIG_URL` num volume novo, ou a instalação do easel falhou (`/workspace/logs/install.log`) |
 | Senha não funciona após trocar o secret | As variáveis de login só valem no primeiro boot; troque a senha pelo perfil do Open WebUI |
 
 ## Limitações conhecidas

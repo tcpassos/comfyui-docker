@@ -40,16 +40,21 @@ LOCAL_SERVERS = {"civitai": "http://127.0.0.1:8767/mcp"}
 DANBOORU_TOKEN = os.environ.get("DANBOORU_HTTP_TOKEN", "")
 LLM_ID = os.environ.get("LLM_ALIAS", "easel-llm")
 SKILL = os.environ.get("EASEL_SKILL", "/workspace/apps/easel/skills/generate-image/SKILL.md")
-# The easel checkout holds the skill; the active model package is next to it, and so
-# are the integrations: a skill folder with an integration.json, for a server that
-# easel's .mcp.json names.
+# The easel checkout holds the skill, and next to it the integrations: a skill folder
+# with an integration.json, for a server that easel's .mcp.json names.
 EASEL_HOME = os.path.dirname(os.path.dirname(os.path.dirname(SKILL)))
 INTEGRATIONS = os.path.join(EASEL_HOME, "skills")
 MCP_JSON = os.path.join(EASEL_HOME, ".mcp.json")
-# EASEL_MODEL is <package> or <package>:<variant>; the folder is the package.
-MODEL_YAML = os.path.join(EASEL_HOME, "models",
-                          os.environ.get("EASEL_MODEL", "anima").partition(":")[0].strip(),
-                          "model.yaml")
+# Starter prompts for the empty chat screen. This runs before ComfyUI is up, so
+# nothing says yet which image model is installed: they suit any of them.
+STARTERS = [
+    {"title": "Make an image", "detail": "describe it in your own words",
+     "prompt": "Make an image of a lighthouse on a cliff at sunset, waves below."},
+    {"title": "Try three styles", "detail": "of the same idea",
+     "prompt": "Make three versions of a fox in a bamboo forest, each in a different style."},
+    {"title": "See what is installed", "detail": "image models and LoRAs on this machine",
+     "prompt": "Which image models and LoRAs are installed here?"},
+]
 STATE = os.path.join(DATA, "easel-provision.json")
 # Older messages are summarised once a conversation fills this share of the LLM's
 # context (LLM_CTX, the value llama-server was started with).
@@ -148,18 +153,6 @@ def load_integrations() -> list[dict]:
         except (OSError, ValueError) as exc:
             warn(f"integration '{sid}' skipped: {exc}")
     return found
-
-
-def package_suggestions() -> list[dict]:
-    """Starter prompts of the active model package (`suggestions` in its model.yaml)."""
-    try:
-        import yaml
-        with open(MODEL_YAML, encoding="utf-8") as f:
-            raw = yaml.safe_load(f) or {}
-    except Exception as exc:   # no PyYAML, no file, bad YAML: the chat opens without them
-        warn(f"no starter prompts from {MODEL_YAML}: {exc}")
-        return []
-    return [s for s in map(suggestion, raw.get("suggestions") or []) if s]
 
 
 def call(path: str, body=None, token: str | None = None, method: str | None = None):
@@ -341,9 +334,9 @@ def upsert_model(token: str, integrations: list[dict], state: dict) -> None:
     caps = {"builtin_tools": False, **(meta.get("capabilities") or {}),
             "vision": True, "usage": True}
 
-    # Starter prompts: the model package's, then each integration's that is on. A list
+    # Starter prompts: the chat's own, then each integration's that is on. A list
     # the user edited in Open WebUI is no longer the one saved here, and is kept.
-    prompts = package_suggestions() + [s for i in on for s in i["suggestions"]]
+    prompts = [suggestion(s) for s in STARTERS] + [s for i in on for s in i["suggestions"]]
     current = meta.get("suggestion_prompts")
     if current and digest(current) != state.get("suggestions"):
         print("[webui] starter prompts were edited in Open WebUI, kept", flush=True)

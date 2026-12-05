@@ -109,39 +109,8 @@ fi
 EASEL_HOME="$APPS/easel"
 export EASEL_SKILL="$EASEL_HOME/skills/generate-image/SKILL.md"
 
-# easel draws with one model package (EASEL_MODEL), optionally with one of the
-# files the package knows: <package>:<variant>. Without a variant easel uses the
-# first one whose file ComfyUI has. The files are not installed here: they come
-# from the config the base entrypoint resolves, like everything else ComfyUI
-# loads. Only check that the names exist in this version of easel.
-EASEL_MODEL="${EASEL_MODEL:-anima}"
-export EASEL_MODEL
-EASEL_PACKAGE="${EASEL_MODEL%%:*}"
-EASEL_VARIANT=""
-[[ "$EASEL_MODEL" == *:* ]] && EASEL_VARIANT="${EASEL_MODEL#*:}"
-if [[ ! -f "$EASEL_HOME/models/$EASEL_PACKAGE/model.yaml" ]]; then
-    say "EASEL_MODEL=$EASEL_MODEL: $EASEL_PACKAGE is not a model package of easel at $EASEL_REF. Available:"
-    for pkg in "$EASEL_HOME"/models/*/model.yaml; do
-        [[ -f "$pkg" ]] && say "  $(basename "$(dirname "$pkg")")"
-    done
-    exit 1
-fi
-if [[ -n "$EASEL_VARIANT" ]]; then
-    variants="$("$EASEL_HOME/.venv/bin/python" -c '
-import sys, yaml
-with open(sys.argv[1], encoding="utf-8") as f:
-    print("\n".join((yaml.safe_load(f) or {}).get("variants") or {}))
-' "$EASEL_HOME/models/$EASEL_PACKAGE/model.yaml" 2>> "$LOGS/install.log")"
-    if ! grep -qxF -- "$EASEL_VARIANT" <<< "$variants"; then
-        say "EASEL_MODEL=$EASEL_MODEL: $EASEL_PACKAGE has no variant $EASEL_VARIANT in easel at $EASEL_REF. Available:"
-        while read -r name; do
-            [[ -n "$name" ]] && say "  $EASEL_PACKAGE:$name"
-        done <<< "$variants"
-        [[ -z "$variants" ]] && say "  none: use EASEL_MODEL=$EASEL_PACKAGE"
-        exit 1
-    fi
-fi
-
+# Nothing here names the image model: easel uses the one whose files ComfyUI has,
+# and those come from the config the base entrypoint resolves.
 say "starting easel"
 keep_running easel env \
     EASEL_TRANSPORT=http EASEL_HTTP_HOST=127.0.0.1 EASEL_HTTP_PORT=8765 \
