@@ -128,6 +128,26 @@ vencimento. Os LoRAs precisam ser feitos para o Anima.
 
 Para um LoRA avulso não é preciso nada disso: peça no chat.
 
+### Outro modelo de imagem, ou mais de um
+
+O template instala o Anima. O chat também trabalha com o **Krea 2** (fotos, ilustrações
+e designs a partir de uma descrição, com texto na imagem), e com os dois no mesmo pod.
+
+1. Abra [comfyforge.app](https://comfyforge.app) e ligue **Chat assistant**.
+2. Marque os modelos que quer. O Krea 2 vem em dois arquivos: escolha
+   `krea2_turbo_nvfp4.safetensors` (12 GB de VRAM) ou
+   `krea2_turbo_fp8_scaled.safetensors` (16 GB).
+3. Clique em **Publish config & get link** e ponha o link em `CONFIG_URL`, no lugar do
+   valor do template.
+
+Não há variável para dizer qual modelo usar: com mais de um instalado, o chat escolhe
+pelo pedido (anime vai para o Anima, foto para o Krea 2) e usa o que você nomear. O
+link publicado **expira** em 30 dias.
+
+Os arquivos do Krea 2 estão sob a
+[Krea 2 Community License](https://krea.ai/krea-2-licensing), que não é uma licença de
+código aberto: quem sobe o pod com eles aceita essa licença.
+
 ### Avançado: as peças por baixo do chat
 
 O chat usa dois programas pequenos, instalados do GitHub a cada boot: o **easel**, que

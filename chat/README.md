@@ -150,7 +150,8 @@ Open `https://<pod id>-8080.proxy.runpod.net`, sign in, and ask for an image.
 ComfyUI is at `https://<pod id>-8188.proxy.runpod.net`.
 
 First boot downloads the LLM (~18 GB with the preset, ~2 min with parallel ranges) and
-what the config lists (~5 GB for Anima), then loads both. Port 8080 opens only after
+what the config lists (~5 GB for Anima, ~13 GB for Krea 2 with
+`krea2_turbo_nvfp4.safetensors`, ~19 GB for both), then loads the LLM. Port 8080 opens only after
 Open WebUI has its admin account, so nobody else can claim the first sign-up.
 
 ComfyUI has no login, here as in the base image: whoever has the pod's address can use
@@ -188,6 +189,16 @@ second boot at the same commits takes about a second; without network, the insta
 version is used. Pin the refs to a tag or a commit in the template to know exactly what
 every pod runs. When `EASEL_REF` is pinned, point `CONFIG_URL` at the model package's
 `comfyforge.json` of the same ref.
+
+The config decides which image models the chat has: each easel model package
+(`models/<name>/` in easel) lists its files in a `comfyforge.json`, and the chat works
+with every package whose files the config installed. For another package, a package's
+other file (Krea 2 comes as `fp8_scaled` and as `nvfp4`) or several packages in one
+pod, turn on **Chat assistant** at [comfyforge.app](https://comfyforge.app), tick the
+models and publish: the link it gives is the `CONFIG_URL`. With more than one model
+installed the chat picks by what is asked, or uses the one you name. Krea 2's files are
+under the [Krea 2 Community License](https://krea.ai/krea-2-licensing), which whoever
+runs the pod accepts.
 
 The starter prompts on the chat's empty screen are the chat's own, which suit any
 image model, and those of each integration that is on.
