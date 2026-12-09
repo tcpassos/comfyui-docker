@@ -12,7 +12,7 @@ navegador ── :8080 ──  chat (Open WebUI, com login) ──> LLM ──> 
                                                          └──> busca no Civitai (só leitura)
 ```
 
-Imagem: `tcpassos/comfyui-cloud-chat:0.3.6`, construída sobre `tcpassos/comfyui-cloud`.
+Imagem: `tcpassos/comfyui-cloud-chat:0.3.7`, construída sobre `tcpassos/comfyui-cloud`.
 
 ## Como usar
 
@@ -32,6 +32,12 @@ Imagem: `tcpassos/comfyui-cloud-chat:0.3.6`, construída sobre `tcpassos/comfyui
   O chat mostra uma galeria e instala só o que você escolher.
 - Algo parecido com uma imagem do Civitai, colando o link dela.
 - Instalar um LoRA por link (`.safetensors` do Hugging Face ou do Civitai).
+- Mudar uma imagem pronta: refazer só uma área (o chat mostra a imagem com um pincel
+  para você pintar onde mudar), refazer os detalhes mantendo a composição, ou
+  aumentar a resolução.
+- Uma imagem nova que segue uma anterior: a pose, a profundidade da cena ou, no Anima,
+  os traços ("mesma pose, outro personagem").
+- Desenhar um esboço no próprio chat para a imagem seguir (Anima).
 
 ## GPUs
 
