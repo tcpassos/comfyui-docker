@@ -271,7 +271,7 @@ SSH into the pod and edit `/workspace/config.json`. Schema:
 ```
 
 **Fields:**
-- `nodes[]` — Each item is a **string** (git URL, always HEAD) or an **object** `{url, ref?}` where `ref` is a sha / tag / branch (version pin for reproducibility). Clone + pip install requirements.
+- `nodes[]` — Each item is a **string** (git URL, always HEAD) or an **object** `{url, ref?, subdir?}` where `ref` is a sha / tag / branch (version pin for reproducibility). Clone + pip install requirements. With `subdir`, the node is that folder of the repository (a model repository on Hugging Face that ships its ComfyUI node beside the weights, say): only the folder is fetched, without the repository's large files, and it becomes `custom_nodes/<repo>`.
 - `models[]` — Each item needs `url`. Destination:
   - `path` (relative to `/workspace`, or absolute) → takes precedence.
   - `category` → fallback, equivalent to `path: "models/<category>"`.

@@ -55,9 +55,13 @@ else
 fi
 
 clone_node() {
-    local url="$1" ref="${2:-}" path dir
+    local url="$1" ref="${2:-}" subdir="${3:-}" path dir
     dir="${url##*/}"; dir="${dir%.git}"
     path="${TARGET}/custom_nodes/${dir}"
+    if [[ -n "$subdir" ]]; then
+        clone_node_subdir "$url" "$ref" "$subdir" "$dir" "$path"
+        return
+    fi
     if [[ -d "$path/.git" ]]; then
         if [[ "$UPDATE_NODES" == "true" && -z "$ref" ]]; then
             log "Updating node: $dir"
@@ -73,6 +77,38 @@ clone_node() {
                 || warn "checkout '$ref' failed for $dir (kept HEAD)"
         fi
     fi
+}
+
+# A node that lives in a folder of a larger repository (a model repository on
+# Hugging Face that ships its ComfyUI node beside the weights, say). Only that
+# folder is fetched, without the repository's large files, and it becomes
+# custom_nodes/<repo>. A marker file records what was installed: the folder is
+# fetched again only when the ref or the folder asked for changes.
+clone_node_subdir() {
+    local url="$1" ref="$2" subdir="$3" dir="$4" path="$5" tmp want
+    subdir="${subdir#/}"; subdir="${subdir%/}"
+    if [[ -z "$subdir" || "$subdir" == *..* ]]; then
+        warn "Node $dir: invalid subdir '$3' (skip)"; return
+    fi
+    want="${url} ${ref:-HEAD} ${subdir}"
+    if [[ -f "$path/.provision-source" && "$(cat "$path/.provision-source")" == "$want" \
+          && ( -n "$ref" || "$UPDATE_NODES" != "true" ) ]]; then
+        ok "Node already present: $dir (skip)"; return
+    fi
+    log "Fetching node: $dir (${subdir}/${ref:+ @ $ref})"
+    tmp=$(mktemp -d)
+    if ! GIT_LFS_SKIP_SMUDGE=1 git clone --quiet --filter=blob:none --no-checkout "$url" "$tmp/repo"; then
+        warn "Clone failed: $url"; rm -rf "$tmp"; return
+    fi
+    git -C "$tmp/repo" sparse-checkout set --no-cone "/${subdir}/" 2>/dev/null
+    if ! GIT_LFS_SKIP_SMUDGE=1 git -C "$tmp/repo" checkout --quiet "${ref:-HEAD}" 2>/dev/null \
+          || [[ ! -d "$tmp/repo/$subdir" ]]; then
+        warn "Node $dir: '$subdir'${ref:+ at $ref} not found in $url (skip)"; rm -rf "$tmp"; return
+    fi
+    rm -rf "$path"
+    mv "$tmp/repo/$subdir" "$path"
+    printf '%s' "$want" > "$path/.provision-source"
+    rm -rf "$tmp"
 }
 
 _download_curl() {
@@ -202,7 +238,7 @@ download_model() {
 # ----- Process config.json ---------------------------------------------------
 log "Provisioning from $CONFIG → $TARGET"
 
-# Custom nodes — accepts a string "url" OR an object {url, ref}
+# Custom nodes — accepts a string "url" OR an object {url, ref, subdir}
 NUM_NODES=$(jq -r '.nodes | length // 0' "$CONFIG")
 log "Configuring ${NUM_NODES} custom node(s)..."
 for ((i=0; i<NUM_NODES; i++)); do
@@ -213,7 +249,8 @@ for ((i=0; i<NUM_NODES; i++)); do
     else
         url=$(jq -r ".nodes[$i].url"       "$CONFIG")
         ref=$(jq -r ".nodes[$i].ref // empty" "$CONFIG")
-        clone_node "$url" "$ref"
+        subdir=$(jq -r ".nodes[$i].subdir // empty" "$CONFIG")
+        clone_node "$url" "$ref" "$subdir"
     fi
 done
 
