@@ -131,9 +131,14 @@ docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.1.0`), `CUDA_ARCHS` (default
-`80;86;89;90;120`), `BUILD_JOBS` (default 4), `OPEN_WEBUI_VERSION` (default `0.13.5`),
+`80;86;89;90;120`), `BUILD_JOBS` (default 4), `OPEN_WEBUI_VERSION` (default `0.14.0`),
 `BASE_IMAGE`. Each version is built on the base image tagged `latest` at the time; its
 CUDA is the base's.
+
+A newer Open WebUI changes its database the first time it starts on a volume, and the
+older version cannot open it afterwards. Going from 0.13.5 to 0.14.0 kept the accounts,
+the settings this image makes and the conversations; to be able to go back, copy
+`/workspace/open-webui` first.
 
 Versions up to 0.3.1 were published as `tcpassos/easel-stack`.
 

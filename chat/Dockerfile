@@ -46,7 +46,7 @@ FROM node:22-slim AS node
 # ----- the stack --------------------------------------------------------------
 FROM ${BASE_IMAGE}
 
-ARG OPEN_WEBUI_VERSION=0.13.5
+ARG OPEN_WEBUI_VERSION=0.14.0
 ENV OPEN_WEBUI_VERSION=${OPEN_WEBUI_VERSION}
 
 COPY --from=llama /out/llama-server /usr/local/bin/llama-server
