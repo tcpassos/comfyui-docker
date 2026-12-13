@@ -9,9 +9,9 @@ served by **llama-server**, which draws on that same ComfyUI.
 browser ── :8188 nginx ──  ComfyUI (as in the base image)
 browser ── :8080 nginx ─┬─ /         Open WebUI (login)  ──> llama-server 127.0.0.1:8000
                         └─ /images/  generated images (signed URLs)
-Open WebUI ──MCP──> easel 127.0.0.1:8765/mcp ──> ComfyUI
+Open WebUI ──MCP──> arthouse 127.0.0.1:8765/mcp ──> ComfyUI
            ├─MCP──> mcp-danbooru 127.0.0.1:8766/mcp  (tags, characters)
-           ├─MCP──> Civitai search 127.0.0.1:8767/mcp  (read only, comes with easel)
+           ├─MCP──> Civitai search 127.0.0.1:8767/mcp  (read only, comes with arthouse)
            └─MCP──> Hugging Face's server  (read only)
 ```
 
@@ -22,7 +22,7 @@ On Runpod it is the template **ComfyUI One-Click Deploy + Chat**.
 | Variable | Default | Meaning |
 |---|---|---|
 | `WEBUI_ADMIN_PASSWORD` | generated | The chat's password. Set it to know the login before the pod is up; use a Runpod secret. Without it a password is generated and saved in `/workspace/open-webui/admin-credentials.txt`. Only read on the first boot of a volume |
-| `WEBUI_ADMIN_EMAIL` | `admin@easel.local` | The chat's login name |
+| `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | The chat's login name |
 | `LLM_URL` | none, **required** | Direct link to the GGUF to serve. See `presets/` |
 | `LLM_SHA256` | — | Hash of that file. Empty = not checked |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | — | Vision projector. Empty = no vision (the LLM cannot look at the previews) |
@@ -59,12 +59,12 @@ from that file (`comfyforge init --from`) and use its URL instead.
 
 ## Integrations
 
-An integration gives the LLM a remote service to read from. They come with easel, at
-the version in `EASEL_REF`: a server in its `.mcp.json` and a skill folder with the
+An integration gives the LLM a remote service to read from. They come with arthouse, at
+the version in `ARTHOUSE_REF`: a server in its `.mcp.json` and a skill folder with the
 same name.
 
 ```
-.mcp.json            the MCP server's address (the one easel's plugin connects to)
+.mcp.json            the MCP server's address (the one arthouse's plugin connects to)
 skills/civitai/
   integration.json   the only tools the chat may call, the variable that holds its
                      token, whether it starts on, starter prompts
@@ -81,7 +81,7 @@ There is nothing to configure at deploy. The rules:
 - **On or off** is a switch in the chat: Admin Panel > Settings > External Tools. The
   choice is kept on the volume. It takes full effect on the next restart, which also
   adds or removes the integration's instructions and starter prompts.
-- **Only reading.** The Civitai server is the one that comes with easel
+- **Only reading.** The Civitai server is the one that comes with arthouse
   (`vendor/civitai-mcp-server.mjs`, a build of Civitai's own), run inside the pod with
   only its 7 tools that search and read. The other 48, which post, comment, message and
   delete, do not exist in it. The chat's list of allowed tools is set again on every
@@ -91,7 +91,7 @@ There is nothing to configure at deploy. The rules:
   unless you set `CIVITAI_ACCOUNT_LEVEL=true`: then they follow the browsing level
   saved in that account, mature content included when the account allows it.
 - **Downloads** are never made by an integration. The LLM shows what it found, and
-  easel's `install_file` downloads the file the user picked, after a confirmation.
+  arthouse's `install_file` downloads the file the user picked, after a confirmation.
 - **Images name what they used.** A generated PNG, both the one in the chat and the one
   in ComfyUI's `output` folder, says which Civitai model and LoRAs made it, so Civitai
   links them when you upload the image there. It still opens in ComfyUI as a workflow.
@@ -125,7 +125,7 @@ Run it outside Runpod with the preset and a config:
 ```bash
 docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
     --env-file chat/presets/huihui-qwen3.8-27b-abliterated.env \
-    -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/easel/main/models/anima/comfyforge.json \
+    -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/arthouse/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
     tcpassos/comfyui-cloud-chat:0.3.8
 ```
@@ -170,10 +170,10 @@ Most people never touch these. The chat is made of two small servers that the LL
 calls, both installed from GitHub on every boot, so a change to either needs a push and
 a restart, not a new image:
 
-- **easel** ([tcpassos/easel](https://github.com/tcpassos/easel)) turns a request into
+- **arthouse** ([tcpassos/arthouse](https://github.com/tcpassos/arthouse)) turns a request into
   a ComfyUI render. It has one *model package* per image model it knows (a workflow,
   a prompt guide and the list of files the model needs), and ships the instructions the
-  LLM follows. Nothing names the model here: easel uses the one whose files the config
+  LLM follows. Nothing names the model here: arthouse uses the one whose files the config
   installed. With the files of more than one, the LLM chooses by what was asked, and
   the user can name the model.
 - **mcp-danbooru** ([tcpassos/mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters))
@@ -182,21 +182,21 @@ a restart, not a new image:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `EASEL_REF`, `EASEL_REPO` | `main`, `https://github.com/tcpassos/easel` | easel version installed on boot: branch, tag or commit |
+| `ARTHOUSE_REF`, `ARTHOUSE_REPO` | `main`, `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
 | `DANBOORU_REF`, `DANBOORU_REPO` | `master`, `https://github.com/tcpassos/mcp-danbooru-characters` | mcp-danbooru version installed on boot |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level saved in the `CIVITAI_TOKEN` account, instead of what anyone sees |
-| `EASEL_RENDER_WAIT` | `90` | Seconds a render waits before answering "running" |
+| `ARTHOUSE_RENDER_WAIT` | `90` | Seconds a render waits before answering "running" |
 | `STACK_PORT` | `8080` | The chat's port |
 
-On every boot, `easel-install-apps` resolves `EASEL_REF` and `DANBOORU_REF` to a commit
+On every boot, `arthouse-install-apps` resolves `ARTHOUSE_REF` and `DANBOORU_REF` to a commit
 and installs each into `/workspace/apps/`, unless that commit is already there. The
 second boot at the same commits takes about a second; without network, the installed
 version is used. Pin the refs to a tag or a commit in the template to know exactly what
-every pod runs. When `EASEL_REF` is pinned, point `CONFIG_URL` at the model package's
+every pod runs. When `ARTHOUSE_REF` is pinned, point `CONFIG_URL` at the model package's
 `comfyforge.json` of the same ref.
 
-The config decides which image models the chat has: each easel model package
-(`models/<name>/` in easel) lists its files in a `comfyforge.json`, and the chat works
+The config decides which image models the chat has: each arthouse model package
+(`models/<name>/` in arthouse) lists its files in a `comfyforge.json`, and the chat works
 with every package whose files the config installed. For another package, a package's
 other file (Krea 2 comes as `fp8_scaled` and as `nvfp4`) or several packages in one
 pod, turn on **Chat assistant** at [comfyforge.app](https://comfyforge.app), tick the
@@ -208,17 +208,17 @@ runs the pod accepts.
 The starter prompts on the chat's empty screen are the chat's own, which suit any
 image model, and those of each integration that is on.
 
-Generated once and kept on the volume: easel's and mcp-danbooru's HTTP tokens
-(`/workspace/easel/http-token`, `/workspace/easel/danbooru-token`) and Open WebUI's
+Generated once and kept on the volume: arthouse's and mcp-danbooru's HTTP tokens
+(`/workspace/arthouse/http-token`, `/workspace/arthouse/danbooru-token`) and Open WebUI's
 secret key.
 
 ## Files on the volume
 
 ```
 /workspace/models/       the LLM, its projector and ComfyUI's models
-/workspace/apps/         easel and mcp-danbooru, installed from GitHub
-/workspace/easel/        generations and images
+/workspace/apps/         arthouse and mcp-danbooru, installed from GitHub
+/workspace/arthouse/        generations and images
 /workspace/open-webui/   chats, users, settings
-/workspace/logs/         fetch, llama, easel, danbooru, open-webui, provision
+/workspace/logs/         fetch, llama, arthouse, danbooru, open-webui, provision
 /workspace/comfyforge-boot.log   ComfyUI provisioning (from the base image)
 ```

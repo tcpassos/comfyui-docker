@@ -1,17 +1,17 @@
 # =============================================================================
 #  comfyui-cloud-chat: comfyui-cloud plus a chat that draws.
-#    Open WebUI (chat) -> llama-server (vision LLM) -> easel (MCP) -> ComfyUI
+#    Open WebUI (chat) -> llama-server (vision LLM) -> arthouse (MCP) -> ComfyUI
 #  Built on comfyui-cloud, which already brings ComfyUI, nginx and provisioning.
 #
 #  Build:
 #    docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:<version> chat
 #
-#  easel and mcp-danbooru are not in the image: the pod installs them from GitHub
-#  on boot, at EASEL_REF and DANBOORU_REF, into the volume (install-apps.sh). A
+#  arthouse and mcp-danbooru are not in the image: the pod installs them from GitHub
+#  on boot, at ARTHOUSE_REF and DANBOORU_REF, into the volume (install-apps.sh). A
 #  change to either needs a push and a pod restart, not a new image.
 #
-#  Public ports: 8080 (Open WebUI, with its own login, and /images/ from easel) and
-#  8188 (ComfyUI, as in the base image). llama-server (8000), easel's /mcp (8765),
+#  Public ports: 8080 (Open WebUI, with its own login, and /images/ from arthouse) and
+#  8188 (ComfyUI, as in the base image). llama-server (8000), arthouse's /mcp (8765),
 #  mcp-danbooru (8766) and the Civitai search server (8767) stay inside.
 # =============================================================================
 
@@ -40,7 +40,7 @@ RUN cmake -B build \
     && cmake --build build --target llama-server -j"${BUILD_JOBS}" \
     && install -D build/bin/llama-server /out/llama-server
 
-# ----- node, to run the Civitai search server that comes with easel ------------
+# ----- node, to run the Civitai search server that comes with arthouse ------------
 FROM node:22-slim AS node
 
 # ----- the stack --------------------------------------------------------------
@@ -72,21 +72,21 @@ RUN uv venv /opt/open-webui --python 3.12 \
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 RUN node --version
 
-COPY fetch-model.py /usr/local/bin/easel-fetch-model
-COPY provision-webui.py /usr/local/bin/easel-provision-webui
-COPY start.sh /usr/local/bin/easel-stack-start
-COPY install-apps.sh /usr/local/bin/easel-install-apps
-COPY nginx-stack.conf /opt/easel-stack/nginx-stack.conf
-RUN chmod +x /usr/local/bin/easel-fetch-model /usr/local/bin/easel-provision-webui \
-              /usr/local/bin/easel-stack-start /usr/local/bin/easel-install-apps
+COPY fetch-model.py /usr/local/bin/arthouse-fetch-model
+COPY provision-webui.py /usr/local/bin/arthouse-provision-webui
+COPY start.sh /usr/local/bin/arthouse-stack-start
+COPY install-apps.sh /usr/local/bin/arthouse-install-apps
+COPY nginx-stack.conf /opt/arthouse-stack/nginx-stack.conf
+RUN chmod +x /usr/local/bin/arthouse-fetch-model /usr/local/bin/arthouse-provision-webui \
+              /usr/local/bin/arthouse-stack-start /usr/local/bin/arthouse-install-apps
 
 # The image names no LLM and no image model. LLM_URL (and MMPROJ_URL, LLM_SHA256,
 # LLM_CTX, LLM_EXTRA_ARGS) come from the template or from a file in presets/; what
 # ComfyUI installs comes from the config, as in the base image.
 ENV STACK_PORT=8080 \
     INSTALL_SAGE=false \
-    EASEL_REPO=https://github.com/tcpassos/easel \
-    EASEL_REF=main \
+    ARTHOUSE_REPO=https://github.com/tcpassos/arthouse \
+    ARTHOUSE_REF=main \
     DANBOORU_REPO=https://github.com/tcpassos/mcp-danbooru-characters \
     DANBOORU_REF=master \
     FASTEMBED_CACHE_PATH=/workspace/fastembed-cache
@@ -96,4 +96,4 @@ EXPOSE 8080 8188
 HEALTHCHECK --interval=30s --timeout=5s --start-period=1200s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/health >/dev/null || exit 1
 
-ENTRYPOINT ["/usr/local/bin/easel-stack-start"]
+ENTRYPOINT ["/usr/local/bin/arthouse-stack-start"]

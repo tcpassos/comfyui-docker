@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Set up Open WebUI for easel, once per volume and again on every boot (idempotent).
+"""Set up Open WebUI for arthouse, once per volume and again on every boot (idempotent).
 
 - creates the admin account (WEBUI_ADMIN_EMAIL / WEBUI_ADMIN_PASSWORD, or a generated
   password saved to $OWUI_DATA/admin-credentials.txt) and then closes sign-up;
-- registers easel and mcp-danbooru as MCP tool servers, with their bearer tokens;
-- registers the integrations that come with easel (its skills/<id>/ folders that hold
+- registers arthouse and mcp-danbooru as MCP tool servers, with their bearer tokens;
+- registers the integrations that come with arthouse (its skills/<id>/ folders that hold
   an integration.json): a remote MCP server limited to a list of tools, plus a skill
   that tells the LLM how to use it;
-- creates or updates the "easel" model: the LLM plus those tools and skills, native
+- creates or updates the "arthouse" model: the LLM plus those tools and skills, native
   function calling, vision on, the generate-image skill as its system prompt, and
   starter prompts for the empty chat screen;
-- hides the bare LLM and makes "easel" the default model;
+- hides the bare LLM and makes "arthouse" the default model;
 - switches on Open WebUI's context compaction, at a share of the LLM's context.
 
 What this script owns it rewrites on every boot. What the user set in Open WebUI is
@@ -31,20 +31,20 @@ import urllib.request
 
 BASE = os.environ.get("OWUI_INTERNAL_URL", "http://127.0.0.1:3000")
 DATA = os.environ.get("OWUI_DATA", "/workspace/open-webui")
-EASEL_MCP = os.environ.get("EASEL_MCP_URL", "http://127.0.0.1:8765/mcp")
-EASEL_TOKEN = os.environ["EASEL_HTTP_TOKEN"]
+ARTHOUSE_MCP = os.environ.get("ARTHOUSE_MCP_URL", "http://127.0.0.1:8765/mcp")
+ARTHOUSE_TOKEN = os.environ["ARTHOUSE_HTTP_TOKEN"]
 DANBOORU_MCP = os.environ.get("DANBOORU_MCP_URL", "http://127.0.0.1:8766/mcp")
 # Integration servers the plugin starts as a process: the stack runs the same one
 # (start.sh) and the chat reaches it here.
 LOCAL_SERVERS = {"civitai": "http://127.0.0.1:8767/mcp"}
 DANBOORU_TOKEN = os.environ.get("DANBOORU_HTTP_TOKEN", "")
-LLM_ID = os.environ.get("LLM_ALIAS", "easel-llm")
-SKILL = os.environ.get("EASEL_SKILL", "/workspace/apps/easel/skills/generate-image/SKILL.md")
-# The easel checkout holds the skill, and next to it the integrations: a skill folder
-# with an integration.json, for a server that easel's .mcp.json names.
-EASEL_HOME = os.path.dirname(os.path.dirname(os.path.dirname(SKILL)))
-INTEGRATIONS = os.path.join(EASEL_HOME, "skills")
-MCP_JSON = os.path.join(EASEL_HOME, ".mcp.json")
+LLM_ID = os.environ.get("LLM_ALIAS", "arthouse-llm")
+SKILL = os.environ.get("ARTHOUSE_SKILL", "/workspace/apps/arthouse/skills/generate-image/SKILL.md")
+# The arthouse checkout holds the skill, and next to it the integrations: a skill folder
+# with an integration.json, for a server that arthouse's .mcp.json names.
+ARTHOUSE_HOME = os.path.dirname(os.path.dirname(os.path.dirname(SKILL)))
+INTEGRATIONS = os.path.join(ARTHOUSE_HOME, "skills")
+MCP_JSON = os.path.join(ARTHOUSE_HOME, ".mcp.json")
 # Starter prompts for the empty chat screen. This runs before ComfyUI is up, so
 # nothing says yet which image model is installed: they suit any of them.
 STARTERS = [
@@ -55,12 +55,16 @@ STARTERS = [
     {"title": "See what is installed", "detail": "image models and LoRAs on this machine",
      "prompt": "Which image models and LoRAs are installed here?"},
 ]
-STATE = os.path.join(DATA, "easel-provision.json")
+STATE = os.path.join(DATA, "arthouse-provision.json")
 # Older messages are summarised once a conversation fills this share of the LLM's
 # context (LLM_CTX, the value llama-server was started with).
 LLM_CTX = int(os.environ.get("LLM_CTX") or 32768)
 COMPACT_AT = 0.75
-DEFAULT_ADMIN_EMAIL = "admin@easel.local"
+DEFAULT_ADMIN_EMAIL = "admin@arthouse.local"
+# The project was called easel until 0.7.0. A volume from before keeps its admin
+# account, and its tool server, models and state file are replaced by the new ones.
+OLD_NAME = "easel"
+OLD_ADMIN_EMAIL = "admin@easel.local"
 
 CHAT_RULES = """
 
@@ -75,6 +79,9 @@ def warn(text: str) -> None:
 
 
 def load_state() -> dict:
+    old = os.path.join(DATA, f"{OLD_NAME}-provision.json")
+    if os.path.exists(old) and not os.path.exists(STATE):
+        os.replace(old, STATE)
     try:
         with open(STATE, encoding="utf-8") as f:
             return json.load(f)
@@ -97,14 +104,14 @@ def suggestion(item) -> dict | None:
 
 
 def load_integrations() -> list[dict]:
-    """The integrations of this version of easel, one skill folder each:
+    """The integrations of this version of arthouse, one skill folder each:
 
       integration.json  name, tools (the only tools the chat may call), token_env
                         (variable holding its bearer token, used when set), enabled
                         (state on a new volume), suggestions ([{title, detail, prompt}])
       SKILL.md          front matter (name, description) and how to use the tools
 
-    The server is the entry with the folder's name in easel's .mcp.json, the same one
+    The server is the entry with the folder's name in arthouse's .mcp.json, the same one
     the plugin uses: its `url`, or, when the plugin starts it as a process, the address
     the stack runs that process at (LOCAL_SERVERS). A broken folder is skipped with a
     warning: the chat must still open.
@@ -115,21 +122,21 @@ def load_integrations() -> list[dict]:
         with open(MCP_JSON, encoding="utf-8") as f:
             servers = json.load(f).get("mcpServers") or {}
     except (OSError, ValueError) as exc:
-        warn(f"no integrations from {EASEL_HOME}: {exc}")
+        warn(f"no integrations from {ARTHOUSE_HOME}: {exc}")
         return found
     for sid in names:
         folder = os.path.join(INTEGRATIONS, sid)
         if not os.path.isfile(os.path.join(folder, "integration.json")):
             continue
         try:
-            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", sid) or sid in ("easel", "danbooru"):
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", sid) or sid in ("arthouse", "danbooru"):
                 raise ValueError("the folder name is not a usable id")
             with open(os.path.join(folder, "integration.json"), encoding="utf-8") as f:
                 cfg = json.load(f)
             entry, tools = servers.get(sid) or {}, cfg.get("tools")
             url = str(entry.get("url") or (entry.get("command") and LOCAL_SERVERS.get(sid)) or "")
             if not re.match(r"https?://\S+$", url):
-                raise ValueError(f"no server '{sid}' the chat can reach in easel's .mcp.json")
+                raise ValueError(f"no server '{sid}' the chat can reach in arthouse's .mcp.json")
             if not isinstance(tools, list) or not tools \
                     or not all(isinstance(t, str) and t for t in tools):
                 raise ValueError("tools must be a list of tool names")
@@ -228,7 +235,7 @@ def server_id(connection: dict) -> str:
 
 
 def register_servers(token: str, integrations: list[dict], state: dict) -> None:
-    """easel, danbooru and the integrations, next to the servers the user added.
+    """arthouse, danbooru and the integrations, next to the servers the user added.
 
     For an integration, the url, the token and the list of allowed tools are set again
     on every boot: with a token, that list is what keeps the LLM to reading. Whether it
@@ -237,14 +244,14 @@ def register_servers(token: str, integrations: list[dict], state: dict) -> None:
     existing = (call("/api/v1/configs/tool_servers", token=token) or {}) \
         .get("TOOL_SERVER_CONNECTIONS") or []
     before = {server_id(c): c for c in existing}
-    ours = {"easel", "danbooru"} | {i["id"] for i in integrations}
-    # An integration that left easel takes its server with it.
-    gone = set(state.get("servers", [])) - ours
+    ours = {"arthouse", "danbooru"} | {i["id"] for i in integrations}
+    # An integration that left arthouse takes its server with it.
+    gone = (set(state.get("servers", [])) | {OLD_NAME}) - ours
     servers = [{
-        "url": EASEL_MCP, "path": "", "type": "mcp",
-        "auth_type": "bearer", "key": EASEL_TOKEN,
+        "url": ARTHOUSE_MCP, "path": "", "type": "mcp",
+        "auth_type": "bearer", "key": ARTHOUSE_TOKEN,
         "config": {"enable": True},
-        "info": {"id": "easel", "name": "easel"},
+        "info": {"id": "arthouse", "name": "arthouse"},
     }]
     if DANBOORU_TOKEN:
         # Danbooru tag tools and character lookups, filtered to appearance and clothing.
@@ -307,14 +314,23 @@ def upsert_model(token: str, integrations: list[dict], state: dict) -> None:
         system = system.split("---", 2)[2].lstrip()
     system += CHAT_RULES
     try:
-        old = call("/api/v1/models/model?id=easel", token=token) or {}
+        old = call("/api/v1/models/model?id=arthouse", token=token) or {}
     except urllib.error.HTTPError:
         old = {}
-    meta, params = dict(old.get("meta") or {}), dict(old.get("params") or {})
+    if not old:
+        # What the user attached to the model under its old name comes along.
+        try:
+            meta_from = call(f"/api/v1/models/model?id={OLD_NAME}", token=token) or {}
+        except urllib.error.HTTPError:
+            meta_from = {}
+    else:
+        meta_from = old
+    meta, params = dict(meta_from.get("meta") or {}), dict(meta_from.get("params") or {})
 
     on = [i for i in integrations if i["on"]]
-    managed = {"easel", "danbooru"} | {i["id"] for i in integrations} | set(state.get("servers", []))
-    tool_ids = ["server:mcp:easel"] + (["server:mcp:danbooru"] if DANBOORU_TOKEN else []) \
+    managed = {"arthouse", "danbooru", OLD_NAME} | {i["id"] for i in integrations} \
+        | set(state.get("servers", []))
+    tool_ids = ["server:mcp:arthouse"] + (["server:mcp:danbooru"] if DANBOORU_TOKEN else []) \
         + [f"server:mcp:{i['id']}" for i in on]
     # Tools and skills the user attached to the model in Open WebUI stay attached.
     tool_ids += [t for t in meta.get("toolIds") or []
@@ -348,14 +364,14 @@ def upsert_model(token: str, integrations: list[dict], state: dict) -> None:
                  "skillIds": skill_ids, "builtinTools": builtin,
                  "capabilities": caps})
     params.update({"system": system, "function_calling": "native"})
-    model = {"id": "easel", "name": "easel", "base_model_id": LLM_ID, "meta": meta,
+    model = {"id": "arthouse", "name": "arthouse", "base_model_id": LLM_ID, "meta": meta,
              "params": params, "access_control": None, "is_active": True}
     if old:
-        call("/api/v1/models/model/update?id=easel", model, token)
-        print("[webui] model 'easel' updated", flush=True)
+        call("/api/v1/models/model/update?id=arthouse", model, token)
+        print("[webui] model 'arthouse' updated", flush=True)
     else:
         call("/api/v1/models/create", model, token)
-        print("[webui] model 'easel' created", flush=True)
+        print("[webui] model 'arthouse' created", flush=True)
     print(f"[webui] skills: {', '.join(skill_ids) or 'none'}; "
           f"starter prompts: {len(meta.get('suggestion_prompts') or [])}", flush=True)
 
@@ -386,7 +402,7 @@ def set_compaction(token: str, state: dict) -> None:
 
 
 def hide_base_model(token: str) -> None:
-    """Hide the bare LLM from the model list: without easel's tools it cannot draw."""
+    """Hide the bare LLM from the model list: without arthouse's tools it cannot draw."""
     entry = {"id": LLM_ID, "name": LLM_ID, "base_model_id": None,
              "meta": {"hidden": True}, "params": {}, "access_control": None, "is_active": True}
     try:
@@ -396,18 +412,32 @@ def hide_base_model(token: str) -> None:
     print(f"[webui] model '{LLM_ID}' hidden", flush=True)
 
 
-def default_to_easel(token: str) -> None:
+def default_to_arthouse(token: str) -> None:
     cfg = call("/api/v1/configs/models", token=token)
-    cfg["DEFAULT_MODELS"] = "easel"
-    cfg["MODEL_ORDER_LIST"] = ["easel"]
+    cfg["DEFAULT_MODELS"] = "arthouse"
+    cfg["MODEL_ORDER_LIST"] = ["arthouse"]
     call("/api/v1/configs/models", cfg, token)
-    print("[webui] default model: easel", flush=True)
+    print("[webui] default model: arthouse", flush=True)
+
+
+def drop_old_models(token: str) -> None:
+    """The model and the hidden LLM entry a volume has from before the rename."""
+    for old in (OLD_NAME, f"{OLD_NAME}-llm"):
+        if old == LLM_ID:
+            continue
+        try:
+            call("/api/v1/models/model/delete", {"id": old}, token)
+            print(f"[webui] removed the old model '{old}'", flush=True)
+        except urllib.error.HTTPError:
+            pass
 
 
 def main() -> None:
     wait_ready()
     email, password = admin_credentials()
     token = sign_in(email, password)
+    if token is None and email == DEFAULT_ADMIN_EMAIL:
+        token = sign_in(OLD_ADMIN_EMAIL, password)   # the account of an older volume
     if token is None:
         # The admin account exists and sign-up is closed, so the public port is safe to
         # open. The settings from the earlier boots stay as they were.
@@ -426,7 +456,8 @@ def main() -> None:
     set_compaction(token, state)
     save_state(state)
     hide_base_model(token)
-    default_to_easel(token)
+    default_to_arthouse(token)
+    drop_old_models(token)
     print("[webui] ready", flush=True)
 
 

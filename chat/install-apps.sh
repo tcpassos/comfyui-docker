@@ -1,14 +1,14 @@
 #!/bin/bash
 # =============================================================================
-#  Install easel and mcp-danbooru from GitHub into the volume, at the refs the
-#  template names (EASEL_REF, DANBOORU_REF: a branch, a tag or a commit).
+#  Install arthouse and mcp-danbooru from GitHub into the volume, at the refs the
+#  template names (ARTHOUSE_REF, DANBOORU_REF: a branch, a tag or a commit).
 #
 #  Each app is installed once per commit: the commit a ref points to is resolved
 #  first, and an app already installed at that commit is kept as it is. Without
 #  network, the last installed version is used. Everything lives under
 #  /workspace, so a stopped pod comes back without reinstalling.
 #
-#  usage: easel-install-apps easel|danbooru
+#  usage: arthouse-install-apps arthouse|danbooru
 # =============================================================================
 set -euo pipefail
 
@@ -29,19 +29,19 @@ resolve() {  # resolve <repo url> <ref> -> commit sha (empty when offline)
 
 installed() { cat "$1/.installed-commit" 2>/dev/null || true; }
 
-install_easel() {
+install_arthouse() {
     # Each commit gets its own folder, never moved (a venv holds absolute paths);
-    # $APPS/easel is a link to the one in use.
-    local link="$APPS/easel" repo="${EASEL_REPO:-https://github.com/tcpassos/easel}"
-    local ref="${EASEL_REF:-main}" sha
+    # $APPS/arthouse is a link to the one in use.
+    local link="$APPS/arthouse" repo="${ARTHOUSE_REPO:-https://github.com/tcpassos/arthouse}"
+    local ref="${ARTHOUSE_REF:-main}" sha
     sha="$(resolve "$repo" "$ref")"
     if [[ -z "$sha" ]]; then
-        [[ -n "$(installed "$link")" ]] && { say "easel: offline, keeping $(installed "$link")"; return; }
-        say "easel: cannot reach $repo and nothing is installed"; exit 1
+        [[ -n "$(installed "$link")" ]] && { say "arthouse: offline, keeping $(installed "$link")"; return; }
+        say "arthouse: cannot reach $repo and nothing is installed"; exit 1
     fi
-    if [[ "$(installed "$link")" == "$sha" ]]; then say "easel: $ref already at $sha"; return; fi
-    say "easel: installing $ref ($sha)"
-    local dir="$APPS/easel-$sha"
+    if [[ "$(installed "$link")" == "$sha" ]]; then say "arthouse: $ref already at $sha"; return; fi
+    say "arthouse: installing $ref ($sha)"
+    local dir="$APPS/arthouse-$sha"
     rm -rf "$dir" && mkdir -p "$dir"
     git -C "$dir" init -q
     git -C "$dir" fetch -q --depth 1 "$repo" "$sha"
@@ -50,8 +50,10 @@ install_easel() {
     echo "$sha" > "$dir/.installed-commit"
     ln -sfn "$dir" "$link.new" && mv -T "$link.new" "$link"
     # keep only the version in use
-    find "$APPS" -maxdepth 1 -name 'easel-*' ! -name "easel-$sha" -exec rm -rf {} +
-    say "easel: ready at $sha"
+    find "$APPS" -maxdepth 1 -name 'arthouse-*' ! -name "arthouse-$sha" -exec rm -rf {} +
+    # and nothing from before the rename (the project was called easel until 0.7.0)
+    find "$APPS" -maxdepth 1 \( -name 'easel' -o -name 'easel-*' \) -exec rm -rf {} +
+    say "arthouse: ready at $sha"
 }
 
 install_danbooru() {
@@ -75,7 +77,7 @@ install_danbooru() {
 }
 
 case "${1:-}" in
-    easel) install_easel ;;
+    arthouse) install_arthouse ;;
     danbooru) install_danbooru ;;
-    *) echo "usage: $0 easel|danbooru" >&2; exit 2 ;;
+    *) echo "usage: $0 arthouse|danbooru" >&2; exit 2 ;;
 esac

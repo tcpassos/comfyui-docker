@@ -2,7 +2,7 @@
 # =============================================================================
 #  comfyui-cloud-chat entrypoint. Starts, in the background:
 #    1. the LLM download (parallel ranges, sha256) and then llama-server
-#    2. easel over HTTP (MCP for Open WebUI, signed image URLs)
+#    2. arthouse over HTTP (MCP for Open WebUI, signed image URLs)
 #    3. Open WebUI, then its one-time setup, and only then the public port
 #  and hands the foreground to the comfyui-cloud entrypoint (ComfyUI + nginx).
 #  Each background service restarts if it dies. Logs: /workspace/logs/.
@@ -12,11 +12,16 @@ set -uo pipefail
 WORKSPACE="${WORKSPACE:-/workspace}"
 LOGS="$WORKSPACE/logs"
 MODELS="$WORKSPACE/models"
-EASEL_DATA="$WORKSPACE/easel"
+ARTHOUSE_DATA="$WORKSPACE/arthouse"
 OWUI_DATA="$WORKSPACE/open-webui"
 STACK_PORT="${STACK_PORT:-8080}"
-LLM_ALIAS="${LLM_ALIAS:-easel-llm}"
-mkdir -p "$LOGS" "$MODELS" "$EASEL_DATA" "$OWUI_DATA"
+LLM_ALIAS="${LLM_ALIAS:-arthouse-llm}"
+# The project was called easel until 0.7.0: a volume from before keeps its gallery and
+# its tokens under the new name.
+if [[ -d "$WORKSPACE/easel" && ! -e "$ARTHOUSE_DATA" ]]; then
+    mv "$WORKSPACE/easel" "$ARTHOUSE_DATA"
+fi
+mkdir -p "$LOGS" "$MODELS" "$ARTHOUSE_DATA" "$OWUI_DATA"
 
 say() { echo -e "\e[35m[stack]\e[0m $*"; }
 
@@ -40,8 +45,8 @@ secret() {  # secret <file> -> prints the value, creating it on first use
     [[ -s "$f" ]] || { python3 -c "import secrets; print(secrets.token_urlsafe(32))" > "$f"; chmod 600 "$f"; }
     cat "$f"
 }
-export EASEL_HTTP_TOKEN="${EASEL_HTTP_TOKEN:-$(secret "$EASEL_DATA/http-token")}"
-export DANBOORU_HTTP_TOKEN="${DANBOORU_HTTP_TOKEN:-$(secret "$EASEL_DATA/danbooru-token")}"
+export ARTHOUSE_HTTP_TOKEN="${ARTHOUSE_HTTP_TOKEN:-$(secret "$ARTHOUSE_DATA/http-token")}"
+export DANBOORU_HTTP_TOKEN="${DANBOORU_HTTP_TOKEN:-$(secret "$ARTHOUSE_DATA/danbooru-token")}"
 export WEBUI_SECRET_KEY="${WEBUI_SECRET_KEY:-$(secret "$OWUI_DATA/secret-key")}"
 
 if [[ -n "${RUNPOD_POD_ID:-}" ]]; then
@@ -86,44 +91,44 @@ export LLM_FILE MMPROJ_FILE LLM_ALIAS
 (
     say "fetching the LLM into $MODELS"
     if [[ -n "$MMPROJ_FILE" ]]; then
-        easel-fetch-model "$MMPROJ_URL" "$MMPROJ_FILE" "${MMPROJ_SHA256:-}" >> "$LOGS/fetch.log" 2>&1 \
+        arthouse-fetch-model "$MMPROJ_URL" "$MMPROJ_FILE" "${MMPROJ_SHA256:-}" >> "$LOGS/fetch.log" 2>&1 \
             || { say "mmproj download failed, see $LOGS/fetch.log"; exit 1; }
     fi
-    easel-fetch-model "$LLM_URL" "$LLM_FILE" "${LLM_SHA256:-}" >> "$LOGS/fetch.log" 2>&1 \
+    arthouse-fetch-model "$LLM_URL" "$LLM_FILE" "${LLM_SHA256:-}" >> "$LOGS/fetch.log" 2>&1 \
         || { say "LLM download failed, see $LOGS/fetch.log"; exit 1; }
     say "starting llama-server"
     keep_running llama bash -c run_llm
     wait
 ) &
 
-# ----- 2. easel, installed from GitHub at EASEL_REF -----------------------------
+# ----- 2. arthouse, installed from GitHub at ARTHOUSE_REF -----------------------------
 # The stack is nothing without it, so a failed install stops the boot instead of
 # leaving a service that restarts forever.
 APPS="$WORKSPACE/apps"
-say "installing easel ($EASEL_REF)"
-if ! easel-install-apps easel >> "$LOGS/install.log" 2>&1; then
-    say "easel install failed, see $LOGS/install.log"
+say "installing arthouse ($ARTHOUSE_REF)"
+if ! arthouse-install-apps arthouse >> "$LOGS/install.log" 2>&1; then
+    say "arthouse install failed, see $LOGS/install.log"
     tail -5 "$LOGS/install.log"
     exit 1
 fi
-EASEL_HOME="$APPS/easel"
-export EASEL_SKILL="$EASEL_HOME/skills/generate-image/SKILL.md"
+ARTHOUSE_HOME="$APPS/arthouse"
+export ARTHOUSE_SKILL="$ARTHOUSE_HOME/skills/generate-image/SKILL.md"
 
-# Nothing here names the image model: easel uses the one whose files ComfyUI has,
+# Nothing here names the image model: arthouse uses the one whose files ComfyUI has,
 # and those come from the config the base entrypoint resolves.
-say "starting easel"
-keep_running easel env \
-    EASEL_TRANSPORT=http EASEL_HTTP_HOST=127.0.0.1 EASEL_HTTP_PORT=8765 \
-    EASEL_PUBLIC_URL="$PUBLIC_URL" EASEL_COMFYUI_URL=http://127.0.0.1:8188 \
-    EASEL_DATA_DIR="$EASEL_DATA" EASEL_RENDER_WAIT="${EASEL_RENDER_WAIT:-90}" \
-    EASEL_COMFYUI_MODELS_DIR="$MODELS" EASEL_COMFYUI_OUTPUT_DIR="$WORKSPACE/output" \
-    "$EASEL_HOME/.venv/bin/python" -m easel.server
+say "starting arthouse"
+keep_running arthouse env \
+    ARTHOUSE_TRANSPORT=http ARTHOUSE_HTTP_HOST=127.0.0.1 ARTHOUSE_HTTP_PORT=8765 \
+    ARTHOUSE_PUBLIC_URL="$PUBLIC_URL" ARTHOUSE_COMFYUI_URL=http://127.0.0.1:8188 \
+    ARTHOUSE_DATA_DIR="$ARTHOUSE_DATA" ARTHOUSE_RENDER_WAIT="${ARTHOUSE_RENDER_WAIT:-90}" \
+    ARTHOUSE_COMFYUI_MODELS_DIR="$MODELS" ARTHOUSE_COMFYUI_OUTPUT_DIR="$WORKSPACE/output" \
+    "$ARTHOUSE_HOME/.venv/bin/python" -m arthouse.server
 
-# The Civitai search server comes with easel (vendor/): the official one, limited to
-# the tools that read. An easel from before it uses the hosted server instead. With
+# The Civitai search server comes with arthouse (vendor/): the official one, limited to
+# the tools that read. An arthouse from before it uses the hosted server instead. With
 # CIVITAI_ACCOUNT_LEVEL=true, searches follow the browsing level of the CIVITAI_TOKEN
 # account; otherwise they return what anyone sees.
-CIVITAI_MCP="$EASEL_HOME/vendor/civitai-mcp-server.mjs"
+CIVITAI_MCP="$ARTHOUSE_HOME/vendor/civitai-mcp-server.mjs"
 if [[ -f "$CIVITAI_MCP" ]]; then
     say "starting the Civitai search server"
     keep_running civitai env         MCP_TRANSPORT=http PORT=8767 CIVITAI_API_KEY= CIVITAI_WEB_URL=https://civitai.com         CIVITAI_BROWSE_ONLY=true LOCAL_USER_BROWSING_LEVEL="${CIVITAI_ACCOUNT_LEVEL:-false}"         node "$CIVITAI_MCP"
@@ -132,7 +137,7 @@ fi
 # ----- 2b. mcp-danbooru, installed from GitHub at DANBOORU_REF ------------------
 (
     say "installing mcp-danbooru ($DANBOORU_REF)"
-    easel-install-apps danbooru >> "$LOGS/install.log" 2>&1 \
+    arthouse-install-apps danbooru >> "$LOGS/install.log" 2>&1 \
         || { say "mcp-danbooru install failed, see $LOGS/install.log"; exit 1; }
     say "starting mcp-danbooru"
     keep_running danbooru env \
@@ -159,14 +164,14 @@ keep_running open-webui env \
     : > "$LOGS/provision.log"
     for _ in 1 2 3 4 5; do
         OWUI_DATA="$OWUI_DATA" LLM_ALIAS="$LLM_ALIAS" \
-            python3 /usr/local/bin/easel-provision-webui >> "$LOGS/provision.log" 2>&1 && break
+            python3 /usr/local/bin/arthouse-provision-webui >> "$LOGS/provision.log" 2>&1 && break
         sleep 10
     done
     if ! grep -q "\[webui\] ready" "$LOGS/provision.log"; then
         say "Open WebUI setup failed, public port stays closed; see $LOGS/provision.log"; exit 1
     fi
-    sed "s/listen 8080;/listen ${STACK_PORT};/" /opt/easel-stack/nginx-stack.conf \
-        > /etc/nginx/conf.d/easel-stack.conf
+    sed "s/listen 8080;/listen ${STACK_PORT};/" /opt/arthouse-stack/nginx-stack.conf \
+        > /etc/nginx/conf.d/arthouse-stack.conf
     # nginx is started by the comfyui-cloud entrypoint once ComfyUI is up; if it is
     # already running, load the new server block now.
     pgrep -x nginx >/dev/null && nginx -s reload
@@ -177,5 +182,5 @@ keep_running open-webui env \
 # The services above already have the chat's secrets. ComfyUI and its custom nodes
 # do not need them, so they are not passed on.
 exec env -u WEBUI_ADMIN_EMAIL -u WEBUI_ADMIN_PASSWORD -u WEBUI_SECRET_KEY \
-    -u EASEL_HTTP_TOKEN -u DANBOORU_HTTP_TOKEN \
+    -u ARTHOUSE_HTTP_TOKEN -u DANBOORU_HTTP_TOKEN \
     /usr/local/bin/comfy-entrypoint "$@"

@@ -19,7 +19,7 @@ Imagem: `tcpassos/comfyui-cloud-chat:0.3.8`, construída sobre `tcpassos/comfyui
 1. Escolha a senha do chat em `WEBUI_ADMIN_PASSWORD`.
 2. **Deploy** com uma GPU de 48 GB (veja abaixo).
 3. Espere ~5–6 minutos no primeiro boot (download do LLM e do modelo de imagem).
-4. Abra `https://<id do pod>-8080.proxy.runpod.net` e entre com `admin@easel.local` e a
+4. Abra `https://<id do pod>-8080.proxy.runpod.net` e entre com `admin@arthouse.local` e a
    senha que você escolheu.
 5. Peça uma imagem, ou clique numa das sugestões da tela inicial. Cada pedido leva de
    1 a 5 minutos.
@@ -70,7 +70,7 @@ As do template sem chat valem igual: `CONFIG_URL`, `HF_TOKEN`, `CIVITAI_TOKEN`,
 | Variável | No template | Para quê |
 |---|---|---|
 | `WEBUI_ADMIN_PASSWORD` | vazia | Senha do chat. Use um secret: `{{ RUNPOD_SECRET_<nome> }}`. Vazia, uma senha é gerada e salva em `/workspace/open-webui/admin-credentials.txt`. Só vale no primeiro boot de um volume novo |
-| `WEBUI_ADMIN_EMAIL` | `admin@easel.local` | Nome de login do chat |
+| `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | Nome de login do chat |
 | `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Link direto do `.gguf` no Hugging Face. **Obrigatória**: sem ela o pod não sobe |
 | `LLM_SHA256` | hash desse modelo | Confere o arquivo. **Ao trocar `LLM_URL`, troque ou ponha `none`** |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | projetor do mesmo repositório | Visão: sem ele o LLM não vê as prévias |
@@ -122,7 +122,7 @@ use as configurações de admin do chat; a escolha é mantida.
 
 ```bash
 npx --yes comfyforge@latest init --no-interactive \
-    --from https://raw.githubusercontent.com/tcpassos/easel/main/models/anima/comfyforge.json \
+    --from https://raw.githubusercontent.com/tcpassos/arthouse/main/models/anima/comfyforge.json \
     -o minha-config.json --model "loras=<link do LoRA>"
 npx --yes comfyforge@latest publish minha-config.json --json
 ```
@@ -156,7 +156,7 @@ código aberto: quem sobe o pod com eles aceita essa licença.
 
 ### Avançado: as peças por baixo do chat
 
-O chat usa dois programas pequenos, instalados do GitHub a cada boot: o **easel**, que
+O chat usa dois programas pequenos, instalados do GitHub a cada boot: o **arthouse**, que
 transforma o pedido numa geração do ComfyUI, e o **mcp-danbooru**, que consulta tags e
 personagens. Você só mexe nisso para fixar uma versão. O modelo de imagem não é
 configurado aqui: o chat desenha com o modelo cujos arquivos o config instalou. Com
@@ -164,20 +164,20 @@ arquivos de mais de um modelo, o chat escolhe pelo pedido, e você pode dizer qu
 
 | Variável | No template | Para quê |
 |---|---|---|
-| `EASEL_REF`, `DANBOORU_REF` | uma tag ou commit | Versão do easel e do mcp-danbooru |
+| `ARTHOUSE_REF`, `DANBOORU_REF` | uma tag ou commit | Versão do arthouse e do mcp-danbooru |
 
 O `CONFIG_URL` do template é
-`https://raw.githubusercontent.com/tcpassos/easel/<EASEL_REF>/models/anima/comfyforge.json`,
-na mesma versão de `EASEL_REF`.
+`https://raw.githubusercontent.com/tcpassos/arthouse/<ARTHOUSE_REF>/models/anima/comfyforge.json`,
+na mesma versão de `ARTHOUSE_REF`.
 
 ## Arquivos no volume (`/workspace`)
 
 ```
 models/        LLM, projetor e modelos do ComfyUI (loras/, diffusion_models/, ...)
-apps/          easel e mcp-danbooru instalados (um por commit)
-easel/         gerações e imagens
+apps/          arthouse e mcp-danbooru instalados (um por commit)
+arthouse/         gerações e imagens
 open-webui/    chats, usuários e configurações
-logs/          fetch, llama, easel, danbooru, open-webui, provision
+logs/          fetch, llama, arthouse, danbooru, open-webui, provision
 comfyforge-boot.log   instalação dos modelos do ComfyUI
 ```
 
@@ -193,9 +193,9 @@ comfyforge-boot.log   instalação dos modelos do ComfyUI
 | Sintoma | Onde olhar |
 |---|---|
 | A porta 8080 não abre | `/workspace/logs/provision.log` e `open-webui.log`. A porta só abre depois que o chat foi configurado |
-| O chat responde mas não gera imagem | `/workspace/logs/easel.log` e `comfyforge-boot.log` (modelo de imagem faltando?) |
+| O chat responde mas não gera imagem | `/workspace/logs/arthouse.log` e `comfyforge-boot.log` (modelo de imagem faltando?) |
 | O LLM não sobe | `/workspace/logs/fetch.log` (download ou hash) e `llama.log` (VRAM) |
-| O pod reinicia logo no início | Logs do pod: falta `LLM_URL`, falta `CONFIG_URL` num volume novo, ou a instalação do easel falhou (`/workspace/logs/install.log`) |
+| O pod reinicia logo no início | Logs do pod: falta `LLM_URL`, falta `CONFIG_URL` num volume novo, ou a instalação do arthouse falhou (`/workspace/logs/install.log`) |
 | Senha não funciona após trocar o secret | As variáveis de login só valem no primeiro boot; troque a senha pelo perfil do Open WebUI |
 
 ## Limitações conhecidas

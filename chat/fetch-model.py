@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Download one file in pieces over parallel connections, then check its size and sha256.
 
-usage: easel-fetch-model <url> <dest> [sha256]
+usage: arthouse-fetch-model <url> <dest> [sha256]
 
 A single stream onto a Runpod volume (a network filesystem) writes at a few MB/s;
 parallel connections writing in place reach ~180 MB/s. The file is asked for in small
