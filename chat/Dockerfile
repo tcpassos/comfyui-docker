@@ -80,11 +80,22 @@ COPY nginx-stack.conf /opt/arthouse-stack/nginx-stack.conf
 RUN chmod +x /usr/local/bin/arthouse-fetch-model /usr/local/bin/arthouse-provision-webui \
               /usr/local/bin/arthouse-stack-start /usr/local/bin/arthouse-install-apps
 
+# SageAttention speeds up the video models. The base entrypoint installs it on boot
+# (INSTALL_SAGE) and then starts ComfyUI. ComfyUI exits at start when told to use it
+# and the package is not there, so the flag is added at that point, only when the
+# import ComfyUI itself makes works. The build fails if the base entrypoint no longer
+# has the line this goes in front of.
+COPY sage-flag.sh /opt/arthouse-stack/sage-flag.sh
+RUN grep -qx 'python3 main.py \\' /usr/local/bin/comfy-entrypoint \
+    && sed -i '/^python3 main.py \\$/i source /opt/arthouse-stack/sage-flag.sh' \
+        /usr/local/bin/comfy-entrypoint \
+    && bash -n /usr/local/bin/comfy-entrypoint
+
 # The image names no LLM and no image model. LLM_URL (and MMPROJ_URL, LLM_SHA256,
 # LLM_CTX, LLM_EXTRA_ARGS) come from the template or from a file in presets/; what
 # ComfyUI installs comes from the config, as in the base image.
 ENV STACK_PORT=8080 \
-    INSTALL_SAGE=false \
+    INSTALL_SAGE=true \
     ARTHOUSE_REPO=https://github.com/tcpassos/arthouse \
     ARTHOUSE_REF=main \
     DANBOORU_REPO=https://github.com/tcpassos/mcp-danbooru-characters \

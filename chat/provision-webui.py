@@ -71,6 +71,8 @@ CHAT_RULES = """
 ## Rules for this chat
 - After a render, show the image with `![](image_url)`, using the image_url field that
   render returns.
+- After a video, show its contact sheet with `![](sheet_url)` and give the video as a
+  link, `[Watch the video](video_url)`, using the fields the result returns.
 """
 
 
@@ -308,10 +310,16 @@ def digest(value) -> str:
 
 
 def upsert_model(token: str, integrations: list[dict], state: dict) -> None:
-    with open(SKILL, encoding="utf-8") as f:
-        system = f.read()
-    if system.startswith("---"):
-        system = system.split("---", 2)[2].lstrip()
+    system = ""
+    # The video skill comes after the image one, from an arthouse that has it.
+    for path in (SKILL, os.path.join(INTEGRATIONS, "generate-video", "SKILL.md")):
+        if path != SKILL and not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        if text.startswith("---"):
+            text = text.split("---", 2)[2].lstrip()
+        system += ("\n\n" if system else "") + text.rstrip() + "\n"
     system += CHAT_RULES
     try:
         old = call("/api/v1/models/model?id=arthouse", token=token) or {}
