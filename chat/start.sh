@@ -122,6 +122,7 @@ keep_running arthouse env \
     ARTHOUSE_PUBLIC_URL="$PUBLIC_URL" ARTHOUSE_COMFYUI_URL=http://127.0.0.1:8188 \
     ARTHOUSE_DATA_DIR="$ARTHOUSE_DATA" ARTHOUSE_RENDER_WAIT="${ARTHOUSE_RENDER_WAIT:-170}" \
     ARTHOUSE_COMFYUI_MODELS_DIR="$MODELS" ARTHOUSE_COMFYUI_OUTPUT_DIR="$WORKSPACE/output" \
+    ARTHOUSE_COMFYUI_RESTART=comfy-restart \
     "$ARTHOUSE_HOME/.venv/bin/python" -m arthouse.server
 
 # The Civitai search server comes with arthouse (vendor/): the official one, limited to

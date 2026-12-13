@@ -367,14 +367,23 @@ cd "$COMFYUI_HOME"
 # Try to raise memlock first (works on hosts with IPC_LOCK granted, no-op
 # otherwise — never fatal).
 ulimit -l unlimited 2>/dev/null || true
-python3 main.py \
-    --listen 127.0.0.1 \
-    --port "$INTERNAL_PORT" \
-    --base-directory "$WORKSPACE" \
-    --enable-cors-header \
-    --disable-smart-memory \
-    "$@" &
-COMFY_PID=$!
+# A function, so `comfy-restart` can have ComfyUI started again with the same
+# arguments (a custom node installed while it runs loads only at start).
+COMFY_PIDFILE=/run/comfyui.pid
+COMFY_RESTART_FLAG=/run/comfyui.restart
+rm -f "$COMFY_RESTART_FLAG"
+start_comfyui() {
+    python3 main.py \
+        --listen 127.0.0.1 \
+        --port "$INTERNAL_PORT" \
+        --base-directory "$WORKSPACE" \
+        --enable-cors-header \
+        --disable-smart-memory \
+        "$@" &
+    COMFY_PID=$!
+    echo "$COMFY_PID" > "$COMFY_PIDFILE"
+}
+start_comfyui "$@"
 
 # Bring nginx down with us if ComfyUI dies
 trap 'kill -TERM $COMFY_PID 2>/dev/null; nginx -s quit 2>/dev/null; exit' INT TERM
@@ -417,5 +426,12 @@ for i in {1..10}; do
     sleep 1
 done
 
-# Keep the container alive while ComfyUI runs
-wait $COMFY_PID
+# Keep the container alive while ComfyUI runs. When it ends because `comfy-restart`
+# asked, start it again; any other end stops the container, as before.
+while true; do
+    wait $COMFY_PID
+    [[ -f "$COMFY_RESTART_FLAG" ]] || break
+    rm -f "$COMFY_RESTART_FLAG"
+    ok "Restarting ComfyUI (asked by comfy-restart)"
+    start_comfyui "$@"
+done

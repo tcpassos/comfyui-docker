@@ -72,6 +72,7 @@ RUN uv pip install --system -r "${COMFYUI_HOME}/requirements.txt" \
 COPY entrypoint.sh /usr/local/bin/comfy-entrypoint
 COPY provision.sh /usr/local/bin/comfy-provision
 COPY merge-preinstalled.sh /usr/local/bin/comfy-merge-preinstalled
+COPY restart.sh /usr/local/bin/comfy-restart
 COPY nginx.conf /etc/nginx/conf.d/comfyui.conf
 # Strip CR first: a build from a CRLF checkout (Windows, core.autocrlf=true)
 # would otherwise ship "#!/bin/bash\r" and the container dies at start with
@@ -79,10 +80,12 @@ COPY nginx.conf /etc/nginx/conf.d/comfyui.conf
 RUN sed -i 's/\r$//' /usr/local/bin/comfy-entrypoint \
                      /usr/local/bin/comfy-provision \
                      /usr/local/bin/comfy-merge-preinstalled \
+                     /usr/local/bin/comfy-restart \
                      /etc/nginx/conf.d/comfyui.conf \
     && chmod +x /usr/local/bin/comfy-entrypoint \
               /usr/local/bin/comfy-provision \
               /usr/local/bin/comfy-merge-preinstalled \
+              /usr/local/bin/comfy-restart \
     && rm -f /etc/nginx/sites-enabled/default \
     && rm -f /etc/nginx/conf.d/default.conf \
     # RunPod base image's nginx.conf does NOT include conf.d/*.conf — inject it
