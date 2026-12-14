@@ -57,9 +57,12 @@ STARTERS = [
 ]
 STATE = os.path.join(DATA, "arthouse-provision.json")
 # Older messages are summarised once a conversation fills this share of the LLM's
-# context (LLM_CTX, the value llama-server was started with).
+# context (LLM_CTX, the value llama-server was started with). The rest is room for a
+# reply (its reasoning included) and for the tool results of one round: llama-server
+# has no context shift (off by default, and --mmproj does not allow it), so a reply that
+# reaches LLM_CTX stops mid-word.
 LLM_CTX = int(os.environ.get("LLM_CTX") or 32768)
-COMPACT_AT = 0.75
+COMPACT_AT = 0.65
 DEFAULT_ADMIN_EMAIL = "admin@arthouse.local"
 # The project was called easel until 0.7.0. A volume from before keeps its admin
 # account, and its tool server, models and state file are replaced by the new ones.

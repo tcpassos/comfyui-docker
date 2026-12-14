@@ -1,232 +1,243 @@
 # ComfyUI One-Click Deploy + Chat
 
-O template **ComfyUI One-Click Deploy** com um chat que desenha. O ComfyUI continua
-igual, na porta 8188. O chat fica na porta 8080: você descreve a cena em linguagem
-comum; o LLM escreve o prompt, gera a imagem no ComfyUI, confere a prévia e corrige o
-que saiu diferente.
+The **ComfyUI One-Click Deploy** template, with a chat that draws. ComfyUI is the same as
+before, on port 8188. The chat is on port 8080: you describe the scene in plain words; the
+LLM writes the prompt, renders the image in ComfyUI, checks the preview and fixes what
+came out different.
 
 ```
-navegador ── :8188 ──  ComfyUI
-navegador ── :8080 ──  chat (Open WebUI, com login) ──> LLM ──> ComfyUI
-                                                         ├──> tags e personagens do Danbooru
-                                                         └──> busca no Civitai (só leitura)
+browser ── :8188 ──  ComfyUI
+browser ── :8080 ──  chat (Open WebUI, with login) ──> LLM ──> ComfyUI
+                                                        ├──> Danbooru tags and characters
+                                                        └──> Civitai search (read only)
 ```
 
-Imagem: `tcpassos/comfyui-cloud-chat:0.11.0`, construída sobre `tcpassos/comfyui-cloud`.
+Image: `tcpassos/comfyui-cloud-chat:0.11.0`, built on `tcpassos/comfyui-cloud`.
 
-## Como usar
+## How to use
 
-1. Escolha a senha do chat em `WEBUI_ADMIN_PASSWORD`.
-2. **Deploy** com uma GPU de 48 GB (veja abaixo).
-3. Espere ~5–6 minutos no primeiro boot (download do LLM e do modelo de imagem).
-4. Abra `https://<id do pod>-8080.proxy.runpod.net` e entre com `admin@arthouse.local` e a
-   senha que você escolheu. Se o assistente ainda estiver carregando, a página mostra o
-   que falta e abre o chat sozinha quando ele estiver pronto.
-5. Peça uma imagem, ou clique numa das sugestões da tela inicial. Cada pedido leva de
-   1 a 5 minutos.
+1. Choose the chat password in `WEBUI_ADMIN_PASSWORD`.
+2. **Deploy** on a 48 GB GPU (see below).
+3. Wait ~5–6 minutes on the first boot (the LLM and the image model download).
+4. Open `https://<pod id>-8080.proxy.runpod.net` and sign in with `admin@arthouse.local` and
+   the password you chose. If the assistant is still loading, the page shows what is left
+   and opens the chat on its own when it is ready.
+5. Ask for an image, or click one of the suggestions on the start screen. Each request
+   takes 1 to 5 minutes.
 
-## O que dá para pedir
+## What you can ask for
 
-- Uma imagem, descrita em texto comum ou por tags.
-- Um personagem de anime ou jogo pelo nome.
-- Um LoRA ou outro modelo: "procure LoRAs de aquarela no Civitai e me mostre exemplos".
-  O chat mostra uma galeria e instala só o que você escolher.
-- Algo parecido com uma imagem do Civitai, colando o link dela.
-- Instalar um LoRA por link (`.safetensors` do Hugging Face ou do Civitai).
-- Mudar uma imagem pronta: refazer só uma área (o chat mostra a imagem com um pincel
-  para você pintar onde mudar), refazer os detalhes mantendo a composição, ou
-  aumentar a resolução.
-- Uma imagem nova que segue uma anterior: a pose, a profundidade da cena ou, no Anima,
-  os traços ("mesma pose, outro personagem").
-- Desenhar um esboço no próprio chat para a imagem seguir (Anima).
+- An image, described in plain words or with tags.
+- An anime or game character by name.
+- A LoRA or another model: "search Civitai for watercolor LoRAs and show me examples".
+  The chat shows a gallery and installs only what you pick.
+- Something like an image on Civitai, by pasting its link.
+- Installing a LoRA from a link (a `.safetensors` on Hugging Face or Civitai).
+- Changing a finished image: redo just one area (the chat shows the image with a brush
+  for you to paint where to change), redo the details while keeping the composition, or
+  raise the resolution.
+- A new image that follows an earlier one: the pose, the depth of the scene or, with
+  Anima, the line art ("same pose, another character").
+- Drawing a sketch in the chat itself for the image to follow (Anima).
 
 ## GPUs
 
 | | GPUs |
 |---|---|
-| **Recomendadas (48 GB)** | A40, RTX A6000, L40, L40S, RTX 6000 Ada, RTX PRO 5000 |
-| Funcionam, mas caras para isso | A100 80 GB, H100, RTX PRO 6000 |
-| No limite, não testada | RTX 5090 (32 GB) |
-| Não servem com o LLM padrão | placas de 24 GB ou menos |
-| Não suportadas | V100, RTX 20xx, T4 |
+| **Recommended (48 GB)** | A40, RTX A6000, L40, L40S, RTX 6000 Ada, RTX PRO 5000 |
+| Work, but expensive for this | A100 80 GB, H100, RTX PRO 6000 |
+| At the limit, not tested | RTX 5090 (32 GB) |
+| Not enough for the default LLM | cards with 24 GB or less |
+| Not supported | V100, RTX 20xx, T4 |
 
-Precisa de CUDA 13.0 ou mais nova no host. Uso medido numa A40: ~20 GB de VRAM para o
-LLM com 64k de contexto, até ~5 GB para o ComfyUI, ~29 tokens/s.
+Needs CUDA 13.0 or newer on the host. Measured on an A40: ~20 GB of VRAM for the LLM
+with a 64k context, up to ~5 GB for ComfyUI, ~29 tokens/s.
 
-## Portas
+## Ports
 
-| Porta | Serviço |
+| Port | Service |
 |---|---|
-| `8080/http` | Chat (Open WebUI, com login) e imagens geradas |
-| `8188/http` | ComfyUI, como no template sem chat |
+| `8080/http` | Chat (Open WebUI, with login) and the generated images |
+| `8188/http` | ComfyUI, as in the template without the chat |
 
-O ComfyUI pede um token, aqui e no template sem chat. Na primeira visita, abra o
-endereço com `?token=<token>`; depois o navegador lembra. Sem `COMFYUI_TOKEN`, o pod gera
-o token e mostra o link pronto nos Logs: `ComfyUI: open https://…/?token=…`. Scripts mandam o cabeçalho `Authorization: Bearer <token>`. O chat não precisa da
-porta 8188: para deixar o ComfyUI fechado de vez, tire `8188/http` das portas do pod.
+ComfyUI asks for a token, here and in the template without the chat. On the first visit,
+open the address with `?token=<token>`; the browser remembers it after that. Without
+`COMFYUI_TOKEN`, the pod generates the token and prints the ready-made link in the Logs:
+`ComfyUI: open https://…/?token=…`. Scripts send the header
+`Authorization: Bearer <token>`. The chat does not need port 8188: to keep ComfyUI closed
+for good, remove `8188/http` from the pod's ports.
 
-## Variáveis de ambiente
+## Environment variables
 
-As do template sem chat valem igual: `CONFIG_URL`, `HF_TOKEN`, `CIVITAI_TOKEN`,
-`PUBLIC_KEY`. O chat acrescenta as de baixo, que o template já preenche.
+The variables from the template without the chat work the same: `CONFIG_URL`, `HF_TOKEN`,
+`CIVITAI_TOKEN`, `PUBLIC_KEY`. The chat adds the ones below, which the template already
+fills in.
 
-| Variável | No template | Para quê |
+| Variable | In the template | What for |
 |---|---|---|
-| `WEBUI_ADMIN_PASSWORD` | vazia | Senha do chat. Use um secret: `{{ RUNPOD_SECRET_<nome> }}`; você escolhe a senha uma vez e o gerenciador de senhas do navegador preenche. Vazia, uma senha é gerada e salva em `/workspace/open-webui/admin-credentials.txt`. Só vale no primeiro boot de um volume novo |
-| `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | Nome de login do chat |
-| `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Link direto do `.gguf` no Hugging Face. **Obrigatória**: sem ela o pod não sobe |
-| `LLM_SHA256` | hash desse modelo | Confere o arquivo. **Ao trocar `LLM_URL`, troque ou ponha `none`** |
-| `MMPROJ_URL`, `MMPROJ_SHA256` | projetor do mesmo repositório | Visão: sem ele o LLM não vê as prévias |
-| `LLM_CTX` | `65536` | Tamanho do contexto |
-| `LLM_EXTRA_ARGS` | `--no-reasoning-preserve -ctk q8_0 -ctv q8_0` | Flags extras do llama-server |
-| `COMFYUI_TOKEN` | vazia | Token da porta 8188. Use um secret (pelo menos 20 caracteres de `A-Z a-z 0-9 _ -`). Vazia, o pod gera um e guarda em `/workspace/.comfyui-token` |
-| `COMFYUI_AUTH_MODE` | `token` | `off` tira o token: quem tiver o endereço usa o ComfyUI e roda código no pod |
-| `CONFIG_URL` | config do Anima | Tudo o que o ComfyUI instala: modelos, LoRAs e nós (veja abaixo). **Obrigatória** num volume novo |
-| `HF_TOKEN`, `CIVITAI_TOKEN` | — | Para downloads restritos e para as buscas do chat (veja "Busca no Civitai"). Use secrets |
-| `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: as buscas no Civitai seguem o nível de navegação da conta do `CIVITAI_TOKEN` |
+| `WEBUI_ADMIN_PASSWORD` | empty | Chat password. Use a secret: `{{ RUNPOD_SECRET_<name> }}`; you choose the password once and the browser's password manager fills it in. If empty, a password is generated and saved to `/workspace/open-webui/admin-credentials.txt`. Only applies on the first boot of a new volume |
+| `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | Chat login name |
+| `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Direct link to the `.gguf` on Hugging Face. **Required**: without it the pod does not start |
+| `LLM_SHA256` | hash of that model | Checks the file. **When you change `LLM_URL`, change it too or set `none`** |
+| `MMPROJ_URL`, `MMPROJ_SHA256` | projector from the same repository | Vision: without it the LLM cannot see the previews |
+| `LLM_CTX` | `65536` | Context size |
+| `LLM_EXTRA_ARGS` | `--no-reasoning-preserve --reasoning-effort medium --reasoning-budget 8192 -ctk q8_0 -ctv q8_0` | Extra llama-server flags. Reasoning is capped at 8k tokens per reply, so the reply fits in the context that is left |
+| `COMFYUI_TOKEN` | empty | Token for port 8188. Use a secret (at least 20 characters from `A-Z a-z 0-9 _ -`). If empty, the pod generates one and keeps it in `/workspace/.comfyui-token` |
+| `COMFYUI_AUTH_MODE` | `token` | `off` removes the token: anyone with the address can use ComfyUI and run code on the pod |
+| `CONFIG_URL` | Anima config | Everything ComfyUI installs: models, LoRAs and nodes (see below). **Required** on a new volume |
+| `HF_TOKEN`, `CIVITAI_TOKEN` | — | For gated downloads and for the chat's searches (see "Civitai search"). Use secrets |
+| `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level of the `CIVITAI_TOKEN` account |
 
-A imagem não traz nenhum modelo escolhido: o LLM vem das variáveis acima e o modelo de
-imagem vem do config.
+The image ships no chosen model: the LLM comes from the variables above and the image
+model comes from the config.
 
-### Trocar o LLM
+### Changing the LLM
 
-O modelo precisa ser GGUF, suportar chamada de ferramentas no template de chat e caber
-em ~42 GB junto com o contexto. Troque `LLM_URL` e `MMPROJ_URL`, e ponha `none` em
-`LLM_SHA256` (ou o hash do modelo novo). Sem projetor de visão, ponha `none` em
-`MMPROJ_URL`. O valor `none` existe porque o Runpod ignora um override vazio. Cada
-modelo novo precisa ser testado: o comportamento, inclusive as recusas, muda de um para
-outro.
+The model has to be a GGUF, support tool calling in its chat template and fit in ~42 GB
+together with the context. Change `LLM_URL` and `MMPROJ_URL`, and set `LLM_SHA256` to
+`none` (or to the new model's hash). Without a vision projector, set `MMPROJ_URL` to
+`none`. The `none` value exists because Runpod ignores an empty override. Check
+`LLM_EXTRA_ARGS` too: `--reasoning-effort medium` only works with models whose template
+accepts that level; for the others, remove the flag. Every new model needs testing: its
+behavior, refusals included, changes from one model to the next.
 
-### Busca no Civitai
+### Civitai search
 
-Vem ligada, sem nada para configurar. O LLM só consegue ler: buscar modelos e imagens e
-abrir os dados de uma imagem. Ele não posta, não comenta e não baixa nada sozinho; o
-download é feito depois que você escolhe e confirma.
+On by default, with nothing to set up. The LLM can only read: search models and images
+and open an image's data. It does not post, comment or download anything on its own; the
+download happens after you choose and confirm.
 
-- **Com `CIVITAI_TOKEN` no pod**, as buscas são feitas com a chave da sua conta. O
-  servidor de busca roda dentro do pod só com as 7 ferramentas de leitura do Civitai;
-  as que postam, comentam ou mandam mensagem não existem nele.
-- **Sem a chave**, as buscas são anônimas.
-- **O resultado é o que qualquer visitante vê**, com ou sem chave. Para seguir o nível
-  de navegação salvo na sua conta (inclusive conteúdo adulto, se a conta permitir),
-  defina `CIVITAI_ACCOUNT_LEVEL=true` junto com a chave.
-- **Para desligar:** no chat, Admin Panel > Settings > External Tools. A escolha fica
-  guardada no volume. Ali também há a busca no Hugging Face, que vem desligada.
+- **With `CIVITAI_TOKEN` on the pod**, searches use your account's key. The search server
+  runs inside the pod with only Civitai's 7 read tools; the ones that post, comment or
+  send messages do not exist in it.
+- **Without the key**, searches are anonymous.
+- **Results are what any visitor sees**, with or without the key. To follow the browsing
+  level saved in your account (adult content included, if the account allows it), set
+  `CIVITAI_ACCOUNT_LEVEL=true` together with the key.
+- **To turn it off:** in the chat, Admin Panel > Settings > External Tools. The choice is
+  kept on the volume. The Hugging Face search is there too, off by default.
 
-Servidores de ferramentas e skills que você mesmo adicionar pelo Open WebUI são
-mantidos entre os boots.
+Tool servers and skills you add yourself in Open WebUI are kept across boots.
 
-### Conversas longas
+### Long conversations
 
-Quando a conversa ocupa 75% do contexto do LLM (`LLM_CTX`), as mensagens mais antigas
-são trocadas por um resumo feito pelo próprio LLM, e as recentes ficam inteiras. O chat
-também mostra quanto desse limite a conversa já usa. Para mudar o limite ou desligar,
-use as configurações de admin do chat; a escolha é mantida.
+When a conversation fills 65% of the LLM's context (`LLM_CTX`), the older messages are
+replaced by a summary written by the LLM itself, and the recent ones stay whole. The rest
+of the context is left free for the reply. The chat also shows how much of that limit
+the conversation already uses. To change the limit or turn it off, use the chat's admin
+settings; the choice is kept.
 
-### Modelos e LoRAs fixos com o comfyforge
+If a reply stops in the middle of a word, with no error, the end of
+`/workspace/logs/llama.log` tells why: `stop processing: ... truncated = 1` means the
+context filled up (lower the compaction limit), and `[stack] llama exited` means
+llama-server crashed and was restarted.
+
+### Pinned models and LoRAs with comfyforge
 
 ```bash
 npx --yes comfyforge@latest init --no-interactive \
     --from https://raw.githubusercontent.com/tcpassos/arthouse/main/models/anima/comfyforge.json \
-    -o minha-config.json --model "loras=<link do LoRA>"
-npx --yes comfyforge@latest publish minha-config.json --json
+    -o my-config.json --model "loras=<LoRA link>"
+npx --yes comfyforge@latest publish my-config.json --json
 ```
 
-Ponha o `url` retornado em `CONFIG_URL`, no lugar do valor do template. O pod instala
-só o que está no config: parta sempre da configuração do Anima, senão ele sobe sem o
-modelo de imagem. O link publicado **expira**: publique de novo antes do
-vencimento. Os LoRAs precisam ser feitos para o Anima.
+Put the returned `url` in `CONFIG_URL`, in place of the template's value. The pod
+installs only what is in the config: always start from the Anima config, or the pod comes
+up without the image model. The published link **expires**: publish again before it
+does. The LoRAs have to be made for Anima.
 
-Para um LoRA avulso não é preciso nada disso: peça no chat.
+A one-off LoRA needs none of this: ask for it in the chat.
 
-### Outro modelo de imagem, ou mais de um
+### Another image model, or more than one
 
-O template instala o Anima. O chat também trabalha com o **Krea 2** (fotos, ilustrações
-e designs a partir de uma descrição, com texto na imagem), e com os dois no mesmo pod.
+The template installs Anima. The chat also works with **Krea 2** (photos, illustrations
+and designs from a description, with text in the image), and with both on the same pod.
 
-1. Abra [comfyforge.app](https://comfyforge.app) e ligue **Chat assistant**.
-2. Marque os modelos que quer. O Krea 2 vem em dois arquivos: escolha
-   `krea2_turbo_nvfp4.safetensors` (12 GB de VRAM) ou
+1. Open [comfyforge.app](https://comfyforge.app) and turn on **Chat assistant**.
+2. Tick the models you want. Krea 2 comes in two files: pick
+   `krea2_turbo_nvfp4.safetensors` (12 GB of VRAM) or
    `krea2_turbo_fp8_scaled.safetensors` (16 GB).
-3. Clique em **Publish config & get link** e ponha o link em `CONFIG_URL`, no lugar do
-   valor do template.
+3. Click **Publish config & get link** and put the link in `CONFIG_URL`, in place of the
+   template's value.
 
-Não há variável para dizer qual modelo usar: com mais de um instalado, o chat escolhe
-pelo pedido (anime vai para o Anima, foto para o Krea 2) e usa o que você nomear. O
-link publicado **expira** em 30 dias.
+There is no variable for which model to use: with more than one installed, the chat
+picks by the request (anime goes to Anima, photos to Krea 2) and uses the one you name.
+The published link **expires** in 30 days.
 
-### Vídeo
+### Video
 
-O chat também faz **vídeo a partir de uma imagem** (Wan 2.2, em clipes de até 5
-segundos que podem ser continuados) e edita vídeo: cortar, juntar, deixar mais fluido e
-aumentar. Esses modelos não vêm no template. Há dois jeitos de ter:
+The chat also makes **video from an image** (Wan 2.2, in clips of up to 5 seconds that
+can be continued) and edits video: trim, join, make smoother and upscale. These models do
+not come with the template. There are two ways to get them:
 
-- **Pelo comfyforge**, marcando também `wan22` e `video` nos passos acima.
-- **Pedindo no chat.** Ele diz o que vai baixar e o tamanho, confere o espaço no volume
-  e só instala depois que você confirma. O download segue em segundo plano.
+- **Through comfyforge**, also ticking `wan22` and `video` in the steps above.
+- **By asking in the chat.** It says what it will download and how big it is, checks the
+  space on the volume and installs only after you confirm. The download goes on in the
+  background.
 
-O Wan 2.2 ocupa cerca de 40 GB. O volume de 60 GB do template **não comporta** o Anima,
-o modelo do chat e o Wan 2.2 juntos: para vídeo, crie o pod com volume de 110 GB.
+Wan 2.2 takes about 40 GB. The template's 60 GB volume **cannot hold** Anima, the chat's
+model and Wan 2.2 together: for video, create the pod with a 110 GB volume.
 
-Há também o **LTX 2.5**, experimental: vídeo com som a partir de uma imagem, mais 40 GB.
-O repositório dele no Hugging Face é fechado: o `HF_TOKEN` precisa ser de uma conta que
-aceitou os termos da Lightricks.
+There is also **LTX 2.5**, experimental: video with sound from an image, 40 GB more.
+Its Hugging Face repository is gated: `HF_TOKEN` must belong to an account that accepted
+Lightricks' terms.
 
 ### Custom nodes
 
-O chat instala um custom node do ComfyUI quando você pede pelo link do repositório, e
-reinicia o ComfyUI quando ele estiver parado. Um custom node é código que roda no seu
-pod: peça só os que você conhece.
+The chat installs a ComfyUI custom node when you ask for it by its repository link, and
+restarts ComfyUI when it is idle. A custom node is code that runs on your pod: ask only
+for the ones you know.
 
-### Avançado: as peças por baixo do chat
+### Advanced: the pieces under the chat
 
-O chat usa dois programas pequenos, instalados do GitHub a cada boot: o **arthouse**, que
-transforma o pedido numa geração do ComfyUI, e o **mcp-danbooru**, que consulta tags e
-personagens. Você só mexe nisso para fixar uma versão. O modelo de imagem não é
-configurado aqui: o chat desenha com o modelo cujos arquivos o config instalou. Com
-arquivos de mais de um modelo, o chat escolhe pelo pedido, e você pode dizer qual quer.
+The chat uses two small programs, installed from GitHub on every boot: **arthouse**, which
+turns the request into a ComfyUI generation, and **mcp-danbooru**, which looks up tags and
+characters. You only touch this to pin a version. The image model is not set here: the
+chat draws with the model whose files the config installed. With files for more than one
+model, the chat picks by the request, and you can say which one you want.
 
-| Variável | No template | Para quê |
+| Variable | In the template | What for |
 |---|---|---|
-| `ARTHOUSE_REF`, `DANBOORU_REF` | uma tag ou commit | Versão do arthouse e do mcp-danbooru |
+| `ARTHOUSE_REF`, `DANBOORU_REF` | a tag or commit | Version of arthouse and mcp-danbooru |
 
-O `CONFIG_URL` do template é
+The template's `CONFIG_URL` is
 `https://raw.githubusercontent.com/tcpassos/arthouse/<ARTHOUSE_REF>/models/anima/comfyforge.json`,
-na mesma versão de `ARTHOUSE_REF`.
+at the same version as `ARTHOUSE_REF`.
 
-## Arquivos no volume (`/workspace`)
+## Files on the volume (`/workspace`)
 
 ```
-models/        LLM, projetor e modelos do ComfyUI (loras/, diffusion_models/, ...)
-apps/          arthouse e mcp-danbooru instalados (um por commit)
-arthouse/         gerações e imagens
-open-webui/    chats, usuários e configurações
+models/        LLM, projector and ComfyUI models (loras/, diffusion_models/, ...)
+apps/          installed arthouse and mcp-danbooru (one per commit)
+arthouse/      generations and images
+open-webui/    chats, users and settings
 logs/          fetch, llama, arthouse, danbooru, open-webui, provision
-comfyforge-boot.log   instalação dos modelos do ComfyUI
+comfyforge-boot.log   installation of the ComfyUI models
 ```
 
-## Parar ou encerrar
+## Stopping or terminating
 
-- **Parar:** a GPU deixa de ser cobrada; o volume continua cobrado (tarifa de volume
-  parado). Para voltar, a GPU daquela máquina precisa estar livre.
-- **Encerrar:** tudo deixa de ser cobrado e o volume é apagado. Um pod novo a partir do
-  template volta em ~6 minutos, sem os chats antigos.
+- **Stop:** the GPU is no longer billed; the volume still is (stopped-volume rate). To
+  resume, the GPU on that machine has to be free.
+- **Terminate:** nothing is billed any more and the volume is deleted. A new pod from the
+  template is back in ~6 minutes, without the old chats.
 
-## Problemas comuns
+## Common problems
 
-| Sintoma | Onde olhar |
+| Symptom | Where to look |
 |---|---|
-| A porta 8080 não abre | `/workspace/logs/provision.log` e `open-webui.log`. A porta só abre depois que o chat foi configurado |
-| O chat responde mas não gera imagem | `/workspace/logs/arthouse.log` e `comfyforge-boot.log` (modelo de imagem faltando?) |
-| O LLM não sobe | `/workspace/logs/fetch.log` (download ou hash) e `llama.log` (VRAM) |
-| O pod reinicia logo no início | Logs do pod: falta `LLM_URL`, falta `CONFIG_URL` num volume novo, ou a instalação do arthouse falhou (`/workspace/logs/install.log`) |
-| O ComfyUI (porta 8188) responde 401 | Abra uma vez o endereço com `?token=` (o link pronto está nos Logs quando o pod gerou o token) |
-| O pod para no boot com "COMFYUI_TOKEN must be at least 20 characters" ou "Runpod did not find that secret" | `COMFYUI_TOKEN` curto demais, com outros caracteres, ou apontando para um secret que não existe |
-| Senha não funciona após trocar o secret | As variáveis de login só valem no primeiro boot; troque a senha pelo perfil do Open WebUI |
+| Port 8080 does not open | `/workspace/logs/provision.log` and `open-webui.log`. The port only opens after the chat is set up |
+| The chat answers but does not generate an image | `/workspace/logs/arthouse.log` and `comfyforge-boot.log` (image model missing?) |
+| The LLM does not start | `/workspace/logs/fetch.log` (download or hash) and `llama.log` (VRAM) |
+| The pod restarts right at the start | Pod logs: `LLM_URL` missing, `CONFIG_URL` missing on a new volume, or the arthouse install failed (`/workspace/logs/install.log`) |
+| ComfyUI (port 8188) answers 401 | Open the address once with `?token=` (the ready-made link is in the Logs when the pod generated the token) |
+| The pod stops at boot with "COMFYUI_TOKEN must be at least 20 characters" or "Runpod did not find that secret" | `COMFYUI_TOKEN` too short, with other characters, or pointing to a secret that does not exist |
+| The password does not work after changing the secret | The login variables only apply on the first boot; change the password in the Open WebUI profile |
 
-## Limitações conhecidas
+## Known limitations
 
-- A recusa de conteúdo sexual com menores depende das instruções do chat; o LLM padrão
-  é abliterado e nem sempre recusa de forma firme. Não há bloqueio no código.
-- A conferência da prévia pelo LLM ajuda, mas não substitui olhar a imagem.
-- O LLM não tem acesso à internet além das buscas acima.
+- Refusing sexual content involving minors depends on the chat's instructions; the
+  default LLM is abliterated and does not always refuse firmly. There is no block in the
+  code.
+- The LLM's check of the preview helps, but does not replace looking at the image.
+- The LLM has no internet access beyond the searches above.
