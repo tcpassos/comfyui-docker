@@ -94,8 +94,8 @@ RUN chmod +x /usr/local/bin/arthouse-fetch-model /usr/local/bin/arthouse-provisi
 # import ComfyUI itself makes works. The build fails if the base entrypoint no longer
 # has the line this goes in front of.
 COPY sage-flag.sh /opt/arthouse-stack/sage-flag.sh
-RUN grep -q '^ *python3 main.py \\$' /usr/local/bin/comfy-entrypoint \
-    && sed -i '/^ *python3 main.py \\$/i source /opt/arthouse-stack/sage-flag.sh' \
+RUN grep -Eq '^ *(env .* )?python3 main\.py \\$' /usr/local/bin/comfy-entrypoint \
+    && sed -Ei '/^ *(env .* )?python3 main\.py \\$/i source /opt/arthouse-stack/sage-flag.sh' \
         /usr/local/bin/comfy-entrypoint \
     && bash -n /usr/local/bin/comfy-entrypoint
 
