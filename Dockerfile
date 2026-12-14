@@ -73,7 +73,10 @@ COPY entrypoint.sh /usr/local/bin/comfy-entrypoint
 COPY provision.sh /usr/local/bin/comfy-provision
 COPY merge-preinstalled.sh /usr/local/bin/comfy-merge-preinstalled
 COPY restart.sh /usr/local/bin/comfy-restart
-COPY nginx.conf /etc/nginx/conf.d/comfyui.conf
+# nginx.conf is a template: comfy-entrypoint writes conf.d/comfyui.conf from it on
+# every boot, with the port, the token and the auth mode (see COMFYUI_AUTH_MODE).
+COPY nginx.conf /etc/nginx/comfyui.conf.template
+COPY comfy-auth/ /etc/nginx/comfy-auth/
 # Strip CR first: a build from a CRLF checkout (Windows, core.autocrlf=true)
 # would otherwise ship "#!/bin/bash\r" and the container dies at start with
 # "exec /usr/local/bin/comfy-entrypoint failed: No such file or directory".
@@ -81,7 +84,7 @@ RUN sed -i 's/\r$//' /usr/local/bin/comfy-entrypoint \
                      /usr/local/bin/comfy-provision \
                      /usr/local/bin/comfy-merge-preinstalled \
                      /usr/local/bin/comfy-restart \
-                     /etc/nginx/conf.d/comfyui.conf \
+                     /etc/nginx/comfyui.conf.template \
     && chmod +x /usr/local/bin/comfy-entrypoint \
               /usr/local/bin/comfy-provision \
               /usr/local/bin/comfy-merge-preinstalled \
@@ -92,12 +95,21 @@ RUN sed -i 's/\r$//' /usr/local/bin/comfy-entrypoint \
     && if ! grep -q "include /etc/nginx/conf.d/\*\.conf" /etc/nginx/nginx.conf; then \
          sed -i '/^http\s*{/a\    include /etc/nginx/conf.d/*.conf;' /etc/nginx/nginx.conf; \
        fi \
-    && nginx -t
+    # Check the template as the entrypoint fills it, in both modes (a throwaway token),
+    # then drop the result: the real file is written at boot.
+    && for mode in deny allow; do \
+         sed -e "s/__TOKEN__/build-check-token-0123456789/g" -e "s/__DEFAULT__/$mode/" \
+             /etc/nginx/comfyui.conf.template > /etc/nginx/conf.d/comfyui.conf \
+         && nginx -t || exit 1; \
+       done \
+    && rm -f /etc/nginx/conf.d/comfyui.conf
 
 EXPOSE 8188
 
+# nginx's /healthz (no token needed) and ComfyUI itself, behind it.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=600s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8188/ >/dev/null || exit 1
+    CMD curl -fsS http://127.0.0.1:${COMFYUI_PORT:-8188}/healthz >/dev/null \
+        && curl -fsS http://127.0.0.1:8189/ >/dev/null || exit 1
 
 WORKDIR ${COMFYUI_HOME}
 ENTRYPOINT ["/usr/local/bin/comfy-entrypoint"]

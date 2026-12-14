@@ -12,6 +12,9 @@ set -uo pipefail
 # Lets users tail logs via the File Browser (https://<host>:<port>/files/)
 # without needing CLI/SSH access. Survives reboots in the persistent volume.
 mkdir -p /workspace 2>/dev/null || true
+# fd 3 is the container's own output (Runpod's Logs), without the file: ComfyUI's
+# link, which carries its token, is printed there only, never on the volume.
+exec 3>&1
 exec > >(tee -a /workspace/comfyforge-boot.log) 2>&1
 
 WORKSPACE="${WORKSPACE:-/workspace}"
@@ -25,6 +28,72 @@ log()  { echo -e "${C_CYAN}[*]${C_RESET} $*"; }
 ok()   { echo -e "${C_GREEN}[+]${C_RESET} $*"; }
 warn() { echo -e "${C_YELLOW}[!]${C_RESET} $*"; }
 err()  { echo -e "${C_RED}[-]${C_RESET} $*" >&2; }
+
+# ----- Access to ComfyUI's public port ----------------------------------------
+# ComfyUI runs code for whoever reaches it (custom nodes, ComfyUI-Manager), so the
+# public port asks for a token by default; see /etc/nginx/comfyui.conf.template.
+#   COMFYUI_AUTH_MODE=token (default): the token is COMFYUI_TOKEN (a Runpod secret, for
+#     one you know ahead), else Vast.ai's OPEN_BUTTON_TOKEN (so its Open button works),
+#     else one generated on the first boot and kept on the volume.
+#   COMFYUI_AUTH_MODE=off: no token. Whoever has the address can use ComfyUI.
+# Settled here, before anything is downloaded, so a bad value fails fast.
+COMFY_AUTH_MODE="${COMFYUI_AUTH_MODE:-token}"
+COMFY_TOKEN_FILE="${WORKSPACE}/.comfyui-token"
+case "$COMFY_AUTH_MODE" in
+    token)
+        COMFY_TOKEN=""; COMFY_TOKEN_FROM=""
+        valid_token() { [[ "$1" =~ ^[A-Za-z0-9_-]{20,}$ ]]; }
+        if [[ -n "${COMFYUI_TOKEN:-}" ]]; then
+            # It is written into nginx's config: only URL-safe characters, and long enough.
+            if [[ "$COMFYUI_TOKEN" == *"{{"* ]]; then
+                err "COMFYUI_TOKEN is '${COMFYUI_TOKEN}': Runpod did not find that secret."
+                err "Create the secret under Runpod > Secrets with that name, or fix the name."
+                exit 1
+            elif ! valid_token "$COMFYUI_TOKEN"; then
+                err "COMFYUI_TOKEN must be at least 20 characters of A-Z a-z 0-9 _ - only,"
+                err "e.g. python3 -c 'import secrets; print(secrets.token_urlsafe(32))'."
+                exit 1
+            fi
+            COMFY_TOKEN="$COMFYUI_TOKEN"; COMFY_TOKEN_FROM="COMFYUI_TOKEN"
+        elif [[ -n "${OPEN_BUTTON_TOKEN:-}" ]]; then
+            if valid_token "$OPEN_BUTTON_TOKEN"; then
+                COMFY_TOKEN="$OPEN_BUTTON_TOKEN"; COMFY_TOKEN_FROM="OPEN_BUTTON_TOKEN"
+            else
+                warn "OPEN_BUTTON_TOKEN is too short or has other characters than"
+                warn "A-Z a-z 0-9 _ - (20 or more): not used for ComfyUI, which gets"
+                warn "a token of its own. Vast's Open button will show a 401 page."
+            fi
+        fi
+        if [[ -z "$COMFY_TOKEN" ]]; then
+            if [[ ! -s "$COMFY_TOKEN_FILE" ]]; then
+                ( umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(32))" \
+                    > "$COMFY_TOKEN_FILE" ) || { err "Could not write $COMFY_TOKEN_FILE"; exit 1; }
+            fi
+            COMFY_TOKEN=$(tr -d '[:space:]' < "$COMFY_TOKEN_FILE")
+            COMFY_TOKEN_FROM="$COMFY_TOKEN_FILE"
+            if ! valid_token "$COMFY_TOKEN"; then
+                err "$COMFY_TOKEN_FILE does not hold a valid token. Delete it to get a new one."
+                exit 1
+            fi
+        fi
+        unset -f valid_token
+        COMFY_AUTH_DEFAULT=deny
+        ok "ComfyUI's port asks for a token (from ${COMFY_TOKEN_FROM})"
+        ;;
+    off)
+        # Nothing matches this one: it is never shown or kept.
+        COMFY_TOKEN=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+        COMFY_AUTH_DEFAULT=allow
+        warn "========================================================="
+        warn " COMFYUI_AUTH_MODE=off: ComfyUI has NO token. Whoever has"
+        warn " this pod's address can use it and run code on the pod."
+        warn "========================================================="
+        ;;
+    *)
+        err "COMFYUI_AUTH_MODE must be 'token' (default) or 'off', not '${COMFY_AUTH_MODE}'"
+        exit 1
+        ;;
+esac
 
 # ----- Fix DNS if needed (RunPod sometimes ships with broken DNS) ------------
 if ! getent hosts huggingface.co >/dev/null 2>&1; then
@@ -425,7 +494,8 @@ COMFY_PIDFILE=/run/comfyui.pid
 COMFY_RESTART_FLAG=/run/comfyui.restart
 rm -f "$COMFY_RESTART_FLAG"
 start_comfyui() {
-    python3 main.py \
+    # ComfyUI and its custom nodes never get the token.
+    env -u COMFYUI_TOKEN -u OPEN_BUTTON_TOKEN python3 main.py \
         --listen 127.0.0.1 \
         --port "$INTERNAL_PORT" \
         --base-directory "$WORKSPACE" \
@@ -458,13 +528,19 @@ for i in $(seq 1 150); do
 done
 
 # ----- Start nginx (proxy with WebSocket support) ----------------------------
-sed -i "s/listen 8188;/listen ${PORT};/" /etc/nginx/conf.d/comfyui.conf
+# Written from the template on every boot: port, token and the auth mode.
+( umask 077; sed -e "s/listen 8188;/listen ${PORT};/" \
+    -e "s/__TOKEN__/${COMFY_TOKEN}/g" \
+    -e "s/__DEFAULT__/${COMFY_AUTH_DEFAULT}/" \
+    /etc/nginx/comfyui.conf.template > /etc/nginx/conf.d/comfyui.conf.tmp ) \
+    && mv -f /etc/nginx/conf.d/comfyui.conf.tmp /etc/nginx/conf.d/comfyui.conf \
+    || { err "Could not write nginx's config"; exit 1; }
 nginx -t || { err "nginx config test failed"; exit 1; }
 nginx
 # Verify nginx actually bound the public port (the base image ships its own
 # nginx.conf — if conf.d include is missing our server block is silently dropped)
 for i in {1..10}; do
-    if curl -fsS -o /dev/null "http://127.0.0.1:${PORT}/" 2>/dev/null; then
+    if curl -fsS -o /dev/null "http://127.0.0.1:${PORT}/healthz" 2>/dev/null; then
         ok "nginx running on port ${PORT} → proxy to 127.0.0.1:${INTERNAL_PORT}"
         break
     fi
@@ -477,6 +553,28 @@ for i in {1..10}; do
     fi
     sleep 1
 done
+
+# ----- ComfyUI's link, with its token -----------------------------------------
+# Only a token the pod generated is printed: one set in COMFYUI_TOKEN / OPEN_BUTTON_TOKEN
+# is already known to whoever set it, and stays out of the log (which an agent that
+# manages the pod may read). Only on the container's own output (Runpod: the pod's
+# Logs), never in comfyforge-boot.log on the volume.
+if [[ "$COMFY_AUTH_MODE" == token && "$COMFY_TOKEN_FROM" != "$COMFY_TOKEN_FILE" ]]; then
+    ok "ComfyUI: open its address with ?token=<the token in ${COMFY_TOKEN_FROM}> once, or send"
+    ok "         the header 'Authorization: Bearer <token>'"
+elif [[ "$COMFY_AUTH_MODE" == token ]]; then
+    VAST_PORT_VAR="VAST_TCP_PORT_${PORT}"
+    if [[ -n "${RUNPOD_POD_ID:-}" ]]; then
+        COMFY_LINK="https://${RUNPOD_POD_ID}-${PORT}.proxy.runpod.net/?token=${COMFY_TOKEN}"
+    elif [[ -n "${PUBLIC_IPADDR:-}" && -n "${!VAST_PORT_VAR:-}" ]]; then
+        COMFY_LINK="http://${PUBLIC_IPADDR}:${!VAST_PORT_VAR}/?token=${COMFY_TOKEN}"
+    else
+        COMFY_LINK="http://<this host>:${PORT}/?token=${COMFY_TOKEN}"
+    fi
+    echo -e "${C_GREEN}[+]${C_RESET} ComfyUI: open ${COMFY_LINK}" >&3
+    ok "ComfyUI's link (with its token) is in the container's log, not in this file"
+fi
+exec 3>&-
 
 # Keep the container alive while ComfyUI runs. When it ends because `comfy-restart`
 # asked, start it again; any other end stops the container, as before.

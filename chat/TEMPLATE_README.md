@@ -60,8 +60,10 @@ LLM com 64k de contexto, até ~5 GB para o ComfyUI, ~29 tokens/s.
 | `8080/http` | Chat (Open WebUI, com login) e imagens geradas |
 | `8188/http` | ComfyUI, como no template sem chat |
 
-O ComfyUI não tem senha, aqui e no template sem chat: quem tiver o endereço do pod
-consegue usá-lo. Para deixá-lo fechado, tire `8188/http` das portas do pod.
+O ComfyUI pede um token, aqui e no template sem chat. Na primeira visita, abra o
+endereço com `?token=<token>`; depois o navegador lembra. Sem `COMFYUI_TOKEN`, o pod gera
+o token e mostra o link pronto nos Logs: `ComfyUI: open https://…/?token=…`. Scripts mandam o cabeçalho `Authorization: Bearer <token>`. O chat não precisa da
+porta 8188: para deixar o ComfyUI fechado de vez, tire `8188/http` das portas do pod.
 
 ## Variáveis de ambiente
 
@@ -70,13 +72,15 @@ As do template sem chat valem igual: `CONFIG_URL`, `HF_TOKEN`, `CIVITAI_TOKEN`,
 
 | Variável | No template | Para quê |
 |---|---|---|
-| `WEBUI_ADMIN_PASSWORD` | vazia | Senha do chat. Use um secret: `{{ RUNPOD_SECRET_<nome> }}`. Vazia, uma senha é gerada e salva em `/workspace/open-webui/admin-credentials.txt`. Só vale no primeiro boot de um volume novo |
+| `WEBUI_ADMIN_PASSWORD` | vazia | Senha do chat. Use um secret: `{{ RUNPOD_SECRET_<nome> }}`; você escolhe a senha uma vez e o gerenciador de senhas do navegador preenche. Vazia, uma senha é gerada e salva em `/workspace/open-webui/admin-credentials.txt`. Só vale no primeiro boot de um volume novo |
 | `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | Nome de login do chat |
 | `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Link direto do `.gguf` no Hugging Face. **Obrigatória**: sem ela o pod não sobe |
 | `LLM_SHA256` | hash desse modelo | Confere o arquivo. **Ao trocar `LLM_URL`, troque ou ponha `none`** |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | projetor do mesmo repositório | Visão: sem ele o LLM não vê as prévias |
 | `LLM_CTX` | `65536` | Tamanho do contexto |
 | `LLM_EXTRA_ARGS` | `--no-reasoning-preserve -ctk q8_0 -ctv q8_0` | Flags extras do llama-server |
+| `COMFYUI_TOKEN` | vazia | Token da porta 8188. Use um secret (pelo menos 20 caracteres de `A-Z a-z 0-9 _ -`). Vazia, o pod gera um e guarda em `/workspace/.comfyui-token` |
+| `COMFYUI_AUTH_MODE` | `token` | `off` tira o token: quem tiver o endereço usa o ComfyUI e roda código no pod |
 | `CONFIG_URL` | config do Anima | Tudo o que o ComfyUI instala: modelos, LoRAs e nós (veja abaixo). **Obrigatória** num volume novo |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | — | Para downloads restritos e para as buscas do chat (veja "Busca no Civitai"). Use secrets |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: as buscas no Civitai seguem o nível de navegação da conta do `CIVITAI_TOKEN` |
@@ -216,6 +220,8 @@ comfyforge-boot.log   instalação dos modelos do ComfyUI
 | O chat responde mas não gera imagem | `/workspace/logs/arthouse.log` e `comfyforge-boot.log` (modelo de imagem faltando?) |
 | O LLM não sobe | `/workspace/logs/fetch.log` (download ou hash) e `llama.log` (VRAM) |
 | O pod reinicia logo no início | Logs do pod: falta `LLM_URL`, falta `CONFIG_URL` num volume novo, ou a instalação do arthouse falhou (`/workspace/logs/install.log`) |
+| O ComfyUI (porta 8188) responde 401 | Abra uma vez o endereço com `?token=` (o link pronto está nos Logs quando o pod gerou o token) |
+| O pod para no boot com "COMFYUI_TOKEN must be at least 20 characters" ou "Runpod did not find that secret" | `COMFYUI_TOKEN` curto demais, com outros caracteres, ou apontando para um secret que não existe |
 | Senha não funciona após trocar o secret | As variáveis de login só valem no primeiro boot; troque a senha pelo perfil do Open WebUI |
 
 ## Limitações conhecidas

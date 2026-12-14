@@ -6,10 +6,10 @@ tokens, SSH. This image adds a chat on port 8080: **Open WebUI** talks to a visi
 served by **llama-server**, which draws on that same ComfyUI.
 
 ```
-browser ── :8188 nginx ──  ComfyUI (as in the base image)
+browser ── :8188 nginx ──  ComfyUI, with its token (as in the base image)
 browser ── :8080 nginx ─┬─ /         Open WebUI (login)  ──> llama-server 127.0.0.1:8000
                         └─ /images/  generated images (signed URLs)
-Open WebUI ──MCP──> arthouse 127.0.0.1:8765/mcp ──> ComfyUI
+Open WebUI ──MCP──> arthouse 127.0.0.1:8765/mcp ──> ComfyUI 127.0.0.1:8189
            ├─MCP──> mcp-danbooru 127.0.0.1:8766/mcp  (tags, characters)
            ├─MCP──> Civitai search 127.0.0.1:8767/mcp  (read only, comes with arthouse)
            └─MCP──> Hugging Face's server  (read only)
@@ -21,7 +21,7 @@ On Runpod it is the template **ComfyUI One-Click Deploy + Chat**.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `WEBUI_ADMIN_PASSWORD` | generated | The chat's password. Set it to know the login before the pod is up; use a Runpod secret. Without it a password is generated and saved in `/workspace/open-webui/admin-credentials.txt`. Only read on the first boot of a volume |
+| `WEBUI_ADMIN_PASSWORD` | generated | The chat's password. Best set from a Runpod secret (`{{ RUNPOD_SECRET_<name> }}`): you choose it once, your browser's password manager fills it in, and there is nothing to look up on the pod. Without it a password is generated and saved in `/workspace/open-webui/admin-credentials.txt`. Only read on the first boot of a volume |
 | `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | The chat's login name |
 | `LLM_URL` | none, **required** | Direct link to the GGUF to serve. See `presets/` |
 | `LLM_SHA256` | — | Hash of that file. Empty = not checked |
@@ -152,7 +152,8 @@ Versions up to 0.3.1 were published as `tcpassos/easel-stack`.
 | Volume | 60 GB at `/workspace` |
 
 Open `https://<pod id>-8080.proxy.runpod.net`, sign in, and ask for an image.
-ComfyUI is at `https://<pod id>-8188.proxy.runpod.net`.
+ComfyUI is at `https://<pod id>-8188.proxy.runpod.net`: open it the first time with the
+link with its token (see "ComfyUI's token" below).
 
 First boot downloads the LLM (~18 GB with the preset, ~2 min with parallel ranges) and
 what the config lists (~5 GB for Anima, ~13 GB for Krea 2 with
@@ -164,10 +165,21 @@ reaches Open WebUI, so nobody else can claim the first sign-up. Before it, while
 ComfyUI's own models download and ComfyUI starts, the port is still closed and Runpod
 shows that it is not ready.
 
-ComfyUI has no login, here as in the base image: whoever has the pod's address can use
-it, and through it run code on the pod. The chat's password and tokens are not passed
-to ComfyUI's process, but they are files on the same volume. Leave `8188/http` out of
-the pod's ports to keep ComfyUI closed.
+### ComfyUI's token
+
+ComfyUI's port asks for a token, as in the base image ([Access](../README.md#access-the-comfyui-token)):
+the link with `?token=` from the pod's log once in a browser, or the header
+`Authorization: Bearer <token>` from a script or a local arthouse
+(`ARTHOUSE_COMFYUI_AUTH`). The token is `COMFYUI_TOKEN` when set (use a Runpod secret;
+it is not printed then), otherwise one generated on the first boot, kept in
+`/workspace/.comfyui-token` and printed as a link in the pod's log.
+`COMFYUI_AUTH_MODE=off` drops it. The chat's own arthouse reaches ComfyUI inside the pod,
+on `127.0.0.1:8189`, and needs no token; the token is not passed to the chat's
+services.
+
+Whoever gets into ComfyUI can run code on the pod, and the chat's password and tokens
+are files on the same volume. The chat does not need port 8188: leave `8188/http` out of
+the pod's ports to keep ComfyUI closed altogether.
 
 ## The parts under the chat
 

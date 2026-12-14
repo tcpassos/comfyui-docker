@@ -149,7 +149,9 @@ RunPod Console → **Templates** → **+ New Template**:
 | `CIVITAI_TOKEN` | your Civitai token |
 | `CONFIG_URL` | **required** unless `/workspace/config.json` already exists in the volume or the image was built with [ComfyForge](https://comfyforge.app) (which bakes `/opt/baked-config.json`). Public URL (Gist / raw GitHub) of a `config.json`. The entrypoint aborts with a clear error if no config can be found. |
 | `UPDATE_NODES` | `false` (default) — does not update existing custom nodes on boot, keeping deploys reproducible. `true` runs `git pull --ff-only` on every node without a pinned `ref`. |
-| `PORT` | `8188` (optional, default is 8188) |
+| `COMFYUI_PORT` | `8188` (optional, default is 8188) |
+| `COMFYUI_TOKEN` | optional — the token ComfyUI's port asks for (see [Access](#access-the-comfyui-token)). Use a RunPod secret, e.g. `{{ RUNPOD_SECRET_comfyui_token }}`: at least 20 characters of `A-Z a-z 0-9 _ -`. Empty: the pod generates one. |
+| `COMFYUI_AUTH_MODE` | `token` (default) / `off`. `off` drops the token: whoever has the pod's address can use ComfyUI and run code on the pod. |
 | `INSTALL_SAGE` | `true` (default) — install SageAttention 2.x at boot if not already present. Set to `false` to skip entirely. |
 | `SAGE_PREBUILT` | `true` (default) — before building from source, try to download a prebuilt wheel from `$SAGE_PREBUILT_REPO` matching the running torch / CUDA / Python / GPU SM. Set to `false` to force a local build. |
 | `SAGE_PREBUILT_REPO` | `tcpassos/sage-wheels-linux` (default) — GitHub `owner/name` to look up prebuilt Sage wheels from. |
@@ -184,7 +186,13 @@ Follow along in **Connect → Logs**. When you see `Starting ComfyUI on port 818
 
 ### 4. Connect
 
-**Connect → HTTP Service Port 8188** → opens ComfyUI at `https://<pod-id>-8188.proxy.runpod.net`.
+Without `COMFYUI_TOKEN`, open the link the pod prints in **Connect → Logs** once ComfyUI is up (with your own `COMFYUI_TOKEN`, open the same address with `?token=<your token>`):
+
+```
+[+] ComfyUI: open https://<pod-id>-8188.proxy.runpod.net/?token=<token>
+```
+
+After that one visit the browser remembers the token, and **Connect → HTTP Service Port 8188** opens ComfyUI directly. See [Access](#access-the-comfyui-token).
 
 ### 5. Subsequent boots
 
@@ -220,8 +228,8 @@ Vast.ai Console → **Templates** → **New Template**:
 | `PUBLIC_KEY` (or `SSH_PUBLIC_KEY`) | your SSH public key (one line) — the entrypoint writes it to `/root/.ssh/authorized_keys` and starts `sshd` |
 | `UPDATE_NODES` | `false` (default) / `true` |
 | `OPEN_BUTTON_PORT` | `8188` — makes Vast's "Open" button point to ComfyUI |
-| `OPEN_BUTTON_TOKEN` | *(optional)* a random string; if set, Vast appends `?token=...` to the URL and rejects requests without it (cheap auth) |
-| `PORTAL_CONFIG` | *(optional)* shortcut buttons on Vast's Instance Portal. Recommended value: `localhost:8188:18188:/:ComfyUI\|localhost:8090:18090:/files/:File Browser` |
+| `OPEN_BUTTON_TOKEN` | *(optional)* at least 20 characters of `A-Z a-z 0-9 _ -`. Vast appends `?token=...` to the Open button's URL, and the image uses it as ComfyUI's token when `COMFYUI_TOKEN` is not set, so the button signs you in (see [Access](#access-the-comfyui-token)) |
+| `PORTAL_CONFIG` | *(optional)* shortcut buttons on Vast's Instance Portal. Recommended value: `localhost:8188:18188:/:ComfyUI` |
 
 ### 2. Rent an instance
 
@@ -237,13 +245,24 @@ Same as RunPod (~5–15 min): clone nodes, pip install, download models from `co
 
 - **ComfyUI**: click the blue **"Open"** button on the instance card — it opens `https://<host>:<external_port>` (Vast handles TLS via its proxy).
 - **SSH**: `ssh -p <ssh_port> root@<host>` using the key whose public half you put in `PUBLIC_KEY`. Vast shows the exact command under the **SSH** tab.
-- **File browser**: same as RunPod, on `/files/` of the ComfyUI URL (admin password is printed in the logs on first boot, unless you set `FILEBROWSER_PASSWORD`).
 
-> **No `proxy.runpod.net` equivalent for arbitrary ports** — only the port flagged by `OPEN_BUTTON_PORT` gets the blue button. Other ports (filebrowser etc.) are reached through the nginx reverse proxy on `8188` (same as RunPod), so they "just work" via the Open button URL.
+> **No `proxy.runpod.net` equivalent for arbitrary ports** — only the port flagged by `OPEN_BUTTON_PORT` gets the blue button.
 
 ### Subsequent boots
 
 Identical to RunPod: nodes and models are on the instance disk; entrypoint skips clones and downloads. Vast **destroys** the instance if you "Stop" without paying the storage fee — keep "Idle Storage" enabled if you want the disk to persist while the GPU is detached.
+
+## Access: the ComfyUI token
+
+ComfyUI runs code for whoever reaches it (custom nodes, ComfyUI-Manager), so the public port asks for a token. nginx on `8188` checks it and does not pass it on (header, cookie or `?token=`); ComfyUI itself only listens on `127.0.0.1:8189` inside the pod. ComfyUI still runs as root on the same machine, so anything that runs inside it (a custom node) can read the token's file.
+
+- **Where the token comes from**: `COMFYUI_TOKEN` (a RunPod secret, `{{ RUNPOD_SECRET_<name> }}`, so you know it ahead), else `OPEN_BUTTON_TOKEN` (Vast.ai, when it is 20+ characters of `A-Z a-z 0-9 _ -`), else one generated on the first boot and kept in `/workspace/.comfyui-token`. To get a new one, delete that file and restart the pod.
+- **In a browser**: open `https://<pod-id>-8188.proxy.runpod.net/?token=<token>` once. When the pod generated the token, it prints this link in its log (RunPod: **Connect → Logs**) on every boot, only there and never in `/workspace/comfyforge-boot.log`; a token you set yourself is not printed. The page sets a cookie and drops the token from the address bar; the browser remembers it for a year.
+- **From a script or arthouse**: send `Authorization: Bearer <token>`. For arthouse, set `ARTHOUSE_COMFYUI_AUTH="Bearer <token>"`.
+- **Without a token**: a page that says where the link is (HTTP 401). `/healthz` answers without it, for health checks.
+- **The cookie only counts from ComfyUI's own pages**: a request from another site (another pod's page included) that carries it is refused (HTTP 403); a link from another site opens only ComfyUI's front page.
+- **Over plain HTTP** (Vast.ai's direct `http://<ip>:<port>`) the cookie travels unencrypted and the browser also sends it to other ports of that IP. Prefer Vast's HTTPS Open button, or send the header.
+- **`COMFYUI_AUTH_MODE=off`** drops the token, e.g. for a short-lived test pod. The log warns about it on every boot.
 
 ## Edit what gets downloaded
 
@@ -300,14 +319,15 @@ On the first boot of each pod, if `/workspace/config.json` doesn't exist yet, th
 cd /workspace/custom_nodes
 git clone https://github.com/user/repo
 [ -f repo/requirements.txt ] && pip install -r repo/requirements.txt
-# restart just ComfyUI:
-pkill -f "python3 main.py" ; cd /opt/ComfyUI && python3 main.py --listen 0.0.0.0 --port 8188 --base-directory /workspace
+# restart just ComfyUI (same arguments, still behind nginx and its token):
+comfy-restart
 ```
 
 ## Troubleshooting
 
 - **Entrypoint logs** appear under **Connect → Logs** (container stdout).
-- **Healthcheck**: the image has a `HEALTHCHECK` that GETs `127.0.0.1:8188` every 30s (with `start-period=600s` to cover the first boot). It shows up as `healthy` in `docker ps` once ComfyUI is up. RunPod does not use this to restart the pod — it's informational.
+- **Healthcheck**: the image has a `HEALTHCHECK` that GETs nginx's `127.0.0.1:8188/healthz` and ComfyUI's `127.0.0.1:8189` every 30s (with `start-period=600s` to cover the first boot). It shows up as `healthy` in `docker ps` once ComfyUI is up. RunPod does not use this to restart the pod — it's informational.
+- **401 on ComfyUI's URL**: open the link with `?token=` from the pod's log once (see [Access](#access-the-comfyui-token)). A pod that stops at boot with "COMFYUI_TOKEN must be at least 20 characters" has a token that is too short or has other characters; "Runpod did not find that secret" means `{{ RUNPOD_SECRET_<name> }}` names a secret that does not exist.
 - **Broken DNS** (rare on RunPod): the entrypoint already forces 8.8.8.8 / 1.1.1.1 if it detects resolution failure.
 - **Model not skipped even though it's already downloaded**: make sure the `filename` in the JSON matches exactly the file in `/workspace/models/<category>/`.
 - **Civitai returns HTML instead of a `.safetensors`**: invalid / expired token, or the model requires additional login (early access). Check `CIVITAI_TOKEN`.
