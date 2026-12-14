@@ -104,6 +104,14 @@ are switched off for the chat's model. They cost a local LLM thousands of tokens
 every message. To have them back, turn on "Builtin Tools" in the model's settings; the
 choice is kept.
 
+## Progress of a render
+
+While arthouse waits on ComfyUI it reports where the render is ("Loading the model",
+"Step 12 of 20", "Decoding") as MCP progress notifications. Open WebUI 0.14 does not ask
+for them, so the image patches it (`patches/open-webui-progress.py`) to show each one
+as the grey status line under the reply, which goes away when the tool returns. The
+build fails if a new Open WebUI version no longer matches the patch.
+
 ## Long conversations
 
 Open WebUI's context compaction is switched on: once a conversation fills 65% of the

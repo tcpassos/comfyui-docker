@@ -70,6 +70,14 @@ RUN uv venv /opt/open-webui --python 3.12 \
     && /opt/open-webui/bin/python -c "import open_webui" \
     && python3 -c "import torch; assert torch.version.cuda, 'system torch lost CUDA'"
 
+# Show the MCP servers' progress (arthouse's "Step 12 of 20") as the status line
+# under the reply. Fails the build if this Open WebUI version no longer matches.
+COPY patches/open-webui-progress.py /tmp/open-webui-progress.py
+RUN /opt/open-webui/bin/python /tmp/open-webui-progress.py \
+        /opt/open-webui/lib/python3.12/site-packages/open_webui \
+    && /opt/open-webui/bin/python -c "import open_webui.utils.middleware" \
+    && rm /tmp/open-webui-progress.py
+
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 RUN node --version
 
