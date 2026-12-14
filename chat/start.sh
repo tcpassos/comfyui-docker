@@ -157,7 +157,9 @@ ARTHOUSE_HOME="$APPS/arthouse"
 export ARTHOUSE_SKILL="$ARTHOUSE_HOME/skills/generate-image/SKILL.md"
 
 # Nothing here names the image model: arthouse uses the one whose files ComfyUI has,
-# and those come from the config the base entrypoint resolves.
+# and those come from the config the base entrypoint resolves. A file that config marks
+# with `role: arthouse:<package>.<param>` (a person's own model in place of a package's)
+# is the one arthouse uses for that package once it is downloaded.
 say "starting arthouse"
 keep_running arthouse env \
     ARTHOUSE_TRANSPORT=http ARTHOUSE_HTTP_HOST=127.0.0.1 ARTHOUSE_HTTP_PORT=8765 \
@@ -165,6 +167,7 @@ keep_running arthouse env \
     ARTHOUSE_DATA_DIR="$ARTHOUSE_DATA" ARTHOUSE_RENDER_WAIT="${ARTHOUSE_RENDER_WAIT:-170}" \
     ARTHOUSE_COMFYUI_MODELS_DIR="$MODELS" ARTHOUSE_COMFYUI_OUTPUT_DIR="$WORKSPACE/output" \
     ARTHOUSE_COMFYUI_RESTART=comfy-restart \
+    ARTHOUSE_COMFYUI_CONFIG="$WORKSPACE/config.json" \
     "$ARTHOUSE_HOME/.venv/bin/python" -m arthouse.server
 
 # The Civitai search server comes with arthouse (vendor/): the official one, limited to
