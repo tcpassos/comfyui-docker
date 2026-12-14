@@ -106,12 +106,23 @@ choice is kept.
 
 ## Long conversations
 
-Open WebUI's context compaction is switched on: once a conversation fills 75% of the
+Open WebUI's context compaction is switched on: once a conversation fills 65% of the
 LLM's context (`LLM_CTX`), the older messages are replaced by a summary written by the
-same LLM, and the recent ones stay as they are. The chat also shows how much of that
-limit a conversation uses. Open WebUI ships this off, with a limit of 80,000 tokens,
-which a local LLM would overflow before reaching. Settings changed in Open WebUI are
-kept.
+same LLM, and the recent ones stay as they are. The rest is room for the reply. The chat
+also shows how much of that limit a conversation uses. Open WebUI ships this off, with a
+limit of 80,000 tokens, which a local LLM would overflow before reaching. Settings
+changed in Open WebUI are kept; a volume still on the earlier default moves to the new
+one at the next boot.
+
+The preset caps the LLM's reasoning (`--reasoning-effort medium --reasoning-budget 8192`
+in `LLM_EXTRA_ARGS`) so that a reply fits in that room. llama-server has no context
+shift (off by default, and `--mmproj` does not allow it): a reply that reaches `LLM_CTX`
+stops mid-word, with no error in the chat.
+
+A reply that stops mid-word has one of two causes, and the end of
+`/workspace/logs/llama.log` tells which: `stop processing: ... truncated = 1` is a full
+context (lower the compaction limit), `[stack] llama exited` is llama-server crashing
+and being restarted.
 
 ## Build
 

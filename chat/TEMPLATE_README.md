@@ -78,7 +78,7 @@ As do template sem chat valem igual: `CONFIG_URL`, `HF_TOKEN`, `CIVITAI_TOKEN`,
 | `LLM_SHA256` | hash desse modelo | Confere o arquivo. **Ao trocar `LLM_URL`, troque ou ponha `none`** |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | projetor do mesmo repositório | Visão: sem ele o LLM não vê as prévias |
 | `LLM_CTX` | `65536` | Tamanho do contexto |
-| `LLM_EXTRA_ARGS` | `--no-reasoning-preserve -ctk q8_0 -ctv q8_0` | Flags extras do llama-server |
+| `LLM_EXTRA_ARGS` | `--no-reasoning-preserve --reasoning-effort medium --reasoning-budget 8192 -ctk q8_0 -ctv q8_0` | Flags extras do llama-server. O raciocínio vai até 8k tokens por resposta, para a resposta caber no contexto que sobra |
 | `COMFYUI_TOKEN` | vazia | Token da porta 8188. Use um secret (pelo menos 20 caracteres de `A-Z a-z 0-9 _ -`). Vazia, o pod gera um e guarda em `/workspace/.comfyui-token` |
 | `COMFYUI_AUTH_MODE` | `token` | `off` tira o token: quem tiver o endereço usa o ComfyUI e roda código no pod |
 | `CONFIG_URL` | config do Anima | Tudo o que o ComfyUI instala: modelos, LoRAs e nós (veja abaixo). **Obrigatória** num volume novo |
@@ -93,7 +93,9 @@ imagem vem do config.
 O modelo precisa ser GGUF, suportar chamada de ferramentas no template de chat e caber
 em ~42 GB junto com o contexto. Troque `LLM_URL` e `MMPROJ_URL`, e ponha `none` em
 `LLM_SHA256` (ou o hash do modelo novo). Sem projetor de visão, ponha `none` em
-`MMPROJ_URL`. O valor `none` existe porque o Runpod ignora um override vazio. Cada
+`MMPROJ_URL`. O valor `none` existe porque o Runpod ignora um override vazio. Confira também
+`LLM_EXTRA_ARGS`: `--reasoning-effort medium` só vale para modelos cujo template aceita
+esse nível; para os outros, tire o flag. Cada
 modelo novo precisa ser testado: o comportamento, inclusive as recusas, muda de um para
 outro.
 
@@ -118,10 +120,16 @@ mantidos entre os boots.
 
 ### Conversas longas
 
-Quando a conversa ocupa 75% do contexto do LLM (`LLM_CTX`), as mensagens mais antigas
-são trocadas por um resumo feito pelo próprio LLM, e as recentes ficam inteiras. O chat
-também mostra quanto desse limite a conversa já usa. Para mudar o limite ou desligar,
-use as configurações de admin do chat; a escolha é mantida.
+Quando a conversa ocupa 65% do contexto do LLM (`LLM_CTX`), as mensagens mais antigas
+são trocadas por um resumo feito pelo próprio LLM, e as recentes ficam inteiras. O resto
+do contexto fica livre para a resposta. O chat também mostra quanto desse limite a
+conversa já usa. Para mudar o limite ou desligar, use as configurações de admin do chat;
+a escolha é mantida.
+
+Se uma resposta parar no meio de uma palavra, sem erro, o fim do arquivo
+`/workspace/logs/llama.log` diz o porquê: `stop processing: ... truncated = 1` quer dizer
+que o contexto encheu (baixe o limite da compactação), e `[stack] llama exited` quer dizer
+que o llama-server caiu e foi reiniciado.
 
 ### Modelos e LoRAs fixos com o comfyforge
 
