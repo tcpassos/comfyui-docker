@@ -9,8 +9,8 @@
 set -uo pipefail
 
 # ----- Mirror all output to a log file inside /workspace ---------------------
-# Lets users tail logs via the File Browser (https://<host>:<port>/files/)
-# without needing CLI/SSH access. Survives reboots in the persistent volume.
+# Lets users follow the boot over SSH (tail -f) or read it later.
+# Survives reboots in the persistent volume.
 mkdir -p /workspace 2>/dev/null || true
 # fd 3 is the container's own output (Runpod's Logs), without the file: ComfyUI's
 # link, which carries its token, is printed there only, never on the volume.
