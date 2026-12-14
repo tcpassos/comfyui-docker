@@ -111,32 +111,46 @@ clone_node_subdir() {
     rm -rf "$tmp"
 }
 
+# Every downloader writes to a hidden ".<name>.part" beside the file (ComfyUI does
+# not list it: not a model extension) and renames it when it is whole, so a name
+# ComfyUI lists is always a complete file. A part left by a failed download is
+# resumed at the next start.
 _download_curl() {
     local url="$1" dest_dir="$2" fname="$3" auth_header="$4"
+    local part="$dest_dir/.$fname.part"
     local args=(--fail --location --progress-bar --retry 3 --retry-delay 5 --continue-at -)
     [[ -n "$auth_header" ]] && args+=(-H "$auth_header")
-    if ! curl "${args[@]}" -o "$dest_dir/$fname" "$url"; then
-        local rc=$?
+    curl "${args[@]}" -o "$part" "$url"
+    local rc=$?
+    if (( rc != 0 )); then
         warn "Failed: $url (curl exit ${rc})"
-        [[ -f "$dest_dir/$fname" && ! -s "$dest_dir/$fname" ]] && rm -f "$dest_dir/$fname"
+        [[ -f "$part" && ! -s "$part" ]] && rm -f "$part"
         if [[ $rc -eq 23 ]]; then
             err "curl 23 = write failure. Disk full?"
             df -h "$dest_dir" || true
         fi
         return $rc
     fi
+    mv -f "$part" "$dest_dir/$fname"
+}
+
+_drop_parts() {  # what an earlier aria2 or curl run left, once the file is whole
+    rm -f "$1/.$2.part" "$1/.$2.part.aria2"
 }
 
 # huggingface_hub.hf_hub_download with HF_XET_HIGH_PERFORMANCE=1 uses hf-xet
 # (bundled in huggingface_hub 1.x) for high-performance parallel downloads.
 # The library always writes to {local_dir}/{path_in_repo} preserving subdirs,
 # so we download to a temp dir and move the leaf file to {dest}/{fname} to keep
-# the flat layout expected by ComfyUI's loaders.
+# the flat layout expected by ComfyUI's loaders. The temp dir is on the target's
+# own disk, outside the models folders, so the move is a rename: a /tmp dir on
+# another disk would copy, and ComfyUI would list the file while it grows.
 _download_hf_xet() {
     local repo_type="$1" repo_id="$2" revision="$3" path_in_repo="$4"
     local dest_dir="$5" fname="$6"
     local tmp_dir
-    tmp_dir=$(mktemp -d)
+    mkdir -p "$TARGET/.provision-tmp"
+    tmp_dir=$(mktemp -d "$TARGET/.provision-tmp/hf.XXXXXX")
     if ! HF_XET_HIGH_PERFORMANCE=1 python3 - <<PY
 import os, sys
 from huggingface_hub import hf_hub_download
@@ -179,6 +193,14 @@ download_model() {
         fname="${url##*/}"; fname="${fname%%\?*}"
     fi
 
+    # An older image let aria2 write under the final name: its control file says
+    # the download did not finish. Resume it as a part.
+    if [[ -f "$dest_dir/$fname.aria2" ]]; then
+        warn "Unfinished download: $fname (resuming)"
+        mv -f "$dest_dir/$fname" "$dest_dir/.$fname.part" 2>/dev/null || true
+        mv -f "$dest_dir/$fname.aria2" "$dest_dir/.$fname.part.aria2"
+    fi
+
     if [[ -s "$dest_dir/$fname" ]]; then
         ok "Already present: $fname (skip)"
         return 0
@@ -206,6 +228,7 @@ download_model() {
         log "Downloading $fname (hf_xet)"
         if _download_hf_xet "$hf_repo_type" "$hf_repo_id" "$hf_revision" \
                             "$hf_path_in_repo" "$dest_dir" "$fname"; then
+            _drop_parts "$dest_dir" "$fname"
             return 0
         fi
         warn "hf_xet failed — retrying with aria2c"
@@ -223,20 +246,23 @@ download_model() {
             --file-allocation=none
             --auto-file-renaming=false --allow-overwrite=true
             --continue=true
-            --dir="$dest_dir" --out="$fname"
+            --dir="$dest_dir" --out=".$fname.part"
         )
         [[ -n "$auth_header" ]] && args+=(--header="$auth_header")
-        if aria2c "${args[@]}" "$url"; then
+        if aria2c "${args[@]}" "$url" \
+                && mv -f "$dest_dir/.$fname.part" "$dest_dir/$fname"; then
             return 0
         fi
         warn "aria2 failed — retrying with curl"
-        [[ -f "$dest_dir/$fname" && ! -s "$dest_dir/$fname" ]] && rm -f "$dest_dir/$fname"
+        # aria2 writes its pieces anywhere in the file: curl cannot resume that.
+        rm -f "$dest_dir/.$fname.part" "$dest_dir/.$fname.part.aria2"
     fi
     _download_curl "$url" "$dest_dir" "$fname" "$auth_header"
 }
 
 # ----- Process config.json ---------------------------------------------------
 log "Provisioning from $CONFIG → $TARGET"
+rm -rf "$TARGET/.provision-tmp"   # left by a download cut off with the pod
 
 # Custom nodes — accepts a string "url" OR an object {url, ref, subdir}
 NUM_NODES=$(jq -r '.nodes | length // 0' "$CONFIG")
