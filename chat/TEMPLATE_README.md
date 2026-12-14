@@ -12,7 +12,7 @@ browser ── :8080 ──  chat (Open WebUI, with login) ──> LLM ──> C
                                                         └──> Civitai search (read only)
 ```
 
-Image: `tcpassos/comfyui-cloud-chat:0.11.0`, built on `tcpassos/comfyui-cloud`.
+Image: `tcpassos/comfyui-cloud-chat:0.12.0`, built on `tcpassos/comfyui-cloud`.
 
 ## How to use
 
@@ -168,8 +168,12 @@ The published link **expires** in 30 days.
 ### Video
 
 The chat also makes **video from an image** (Wan 2.2, in clips of up to 5 seconds that
-can be continued) and edits video: trim, join, make smoother and upscale. These models do
-not come with the template. There are two ways to get them:
+can be continued), a **loop** that ends where it starts, and a **transition from one
+image to another**, at 480 (quicker) or 720 (more detail). It edits video too: trim,
+join, make smoother and upscale. A finished video plays in the chat, in a player with
+frame by frame and slow motion, and the line under the reply shows how far each
+generation has got. These models do not come with the template. There are two ways to
+get them:
 
 - **Through comfyforge**, also ticking `wan22` and `video` in the steps above.
 - **By asking in the chat.** It says what it will download and how big it is, checks the

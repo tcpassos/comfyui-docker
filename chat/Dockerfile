@@ -72,10 +72,14 @@ RUN uv venv /opt/open-webui --python 3.12 \
 
 # Show the MCP servers' progress (arthouse's "Step 12 of 20") as the status line
 # under the reply. Fails the build if this Open WebUI version no longer matches.
+# The patched files are compiled, not imported: importing Open WebUI's modules needs
+# WEBUI_SECRET_KEY and a data folder, which the build has neither of.
 COPY patches/open-webui-progress.py /tmp/open-webui-progress.py
 RUN /opt/open-webui/bin/python /tmp/open-webui-progress.py \
         /opt/open-webui/lib/python3.12/site-packages/open_webui \
-    && /opt/open-webui/bin/python -c "import open_webui.utils.middleware" \
+    && /opt/open-webui/bin/python -m py_compile \
+        /opt/open-webui/lib/python3.12/site-packages/open_webui/utils/middleware.py \
+        /opt/open-webui/lib/python3.12/site-packages/open_webui/utils/mcp/client.py \
     && rm /tmp/open-webui-progress.py
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
