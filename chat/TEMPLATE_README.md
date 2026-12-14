@@ -12,7 +12,7 @@ navegador ── :8080 ──  chat (Open WebUI, com login) ──> LLM ──> 
                                                          └──> busca no Civitai (só leitura)
 ```
 
-Imagem: `tcpassos/comfyui-cloud-chat:0.8.0`, construída sobre `tcpassos/comfyui-cloud`.
+Imagem: `tcpassos/comfyui-cloud-chat:0.9.0`, construída sobre `tcpassos/comfyui-cloud`.
 
 ## Como usar
 
@@ -149,6 +149,25 @@ e designs a partir de uma descrição, com texto na imagem), e com os dois no me
 Não há variável para dizer qual modelo usar: com mais de um instalado, o chat escolhe
 pelo pedido (anime vai para o Anima, foto para o Krea 2) e usa o que você nomear. O
 link publicado **expira** em 30 dias.
+
+### Vídeo
+
+O chat também faz **vídeo a partir de uma imagem** (Wan 2.2, em clipes de até 5
+segundos que podem ser continuados) e edita vídeo: cortar, juntar, deixar mais fluido e
+aumentar. Esses modelos não vêm no template. Há dois jeitos de ter:
+
+- **Pelo comfyforge**, marcando também `wan22` e `video` nos passos acima.
+- **Pedindo no chat.** Ele diz o que vai baixar e o tamanho, confere o espaço no volume
+  e só instala depois que você confirma. O download segue em segundo plano.
+
+O Wan 2.2 ocupa cerca de 36 GB. O volume de 60 GB do template **não comporta** o Anima,
+o modelo do chat e o Wan 2.2 juntos: para vídeo, crie o pod com volume de 110 GB.
+
+### Custom nodes
+
+O chat instala um custom node do ComfyUI quando você pede pelo link do repositório, e
+reinicia o ComfyUI quando ele estiver parado. Um custom node é código que roda no seu
+pod: peça só os que você conhece.
 
 Os arquivos do Krea 2 estão sob a
 [Krea 2 Community License](https://krea.ai/krea-2-licensing), que não é uma licença de
