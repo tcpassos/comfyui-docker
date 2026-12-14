@@ -169,10 +169,6 @@ O chat instala um custom node do ComfyUI quando você pede pelo link do reposit�
 reinicia o ComfyUI quando ele estiver parado. Um custom node é código que roda no seu
 pod: peça só os que você conhece.
 
-Os arquivos do Krea 2 estão sob a
-[Krea 2 Community License](https://krea.ai/krea-2-licensing), que não é uma licença de
-código aberto: quem sobe o pod com eles aceita essa licença.
-
 ### Avançado: as peças por baixo do chat
 
 O chat usa dois programas pequenos, instalados do GitHub a cada boot: o **arthouse**, que
