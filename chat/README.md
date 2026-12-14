@@ -206,9 +206,7 @@ with every package whose files the config installed. For another package, a pack
 other file (Krea 2 comes as `fp8_scaled` and as `nvfp4`) or several packages in one
 pod, turn on **Chat assistant** at [comfyforge.app](https://comfyforge.app), tick the
 models and publish: the link it gives is the `CONFIG_URL`. With more than one model
-installed the chat picks by what is asked, or uses the one you name. Krea 2's files are
-under the [Krea 2 Community License](https://krea.ai/krea-2-licensing), which whoever
-runs the pod accepts.
+installed the chat picks by what is asked, or uses the one you name.
 
 The starter prompts on the chat's empty screen are the chat's own, which suit any
 image model, and those of each integration that is on.
