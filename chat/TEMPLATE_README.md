@@ -12,7 +12,7 @@ navegador ── :8080 ──  chat (Open WebUI, com login) ──> LLM ──> 
                                                          └──> busca no Civitai (só leitura)
 ```
 
-Imagem: `tcpassos/comfyui-cloud-chat:0.9.0`, construída sobre `tcpassos/comfyui-cloud`.
+Imagem: `tcpassos/comfyui-cloud-chat:0.10.0`, construída sobre `tcpassos/comfyui-cloud`.
 
 ## Como usar
 
@@ -161,8 +161,12 @@ aumentar. Esses modelos não vêm no template. Há dois jeitos de ter:
 - **Pedindo no chat.** Ele diz o que vai baixar e o tamanho, confere o espaço no volume
   e só instala depois que você confirma. O download segue em segundo plano.
 
-O Wan 2.2 ocupa cerca de 36 GB. O volume de 60 GB do template **não comporta** o Anima,
+O Wan 2.2 ocupa cerca de 40 GB. O volume de 60 GB do template **não comporta** o Anima,
 o modelo do chat e o Wan 2.2 juntos: para vídeo, crie o pod com volume de 110 GB.
+
+Há também o **LTX 2.5**, experimental: vídeo com som a partir de uma imagem, mais 40 GB.
+O repositório dele no Hugging Face é fechado: o `HF_TOKEN` precisa ser de uma conta que
+aceitou os termos da Lightricks.
 
 ### Custom nodes
 
