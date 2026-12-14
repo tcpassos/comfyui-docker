@@ -186,13 +186,13 @@ Follow along in **Connect → Logs**. When you see `Starting ComfyUI on port 818
 
 ### 4. Connect
 
-Without `COMFYUI_TOKEN`, open the link the pod prints in **Connect → Logs** once ComfyUI is up (with your own `COMFYUI_TOKEN`, open the same address with `?token=<your token>`):
+Open **Connect → HTTP Service Port 8188**. The first time, a sign-in page asks for the token: with your own `COMFYUI_TOKEN`, type it there. Without it, the pod prints a ready-made link in **Connect → Logs** once ComfyUI is up; open it, or type the token from it:
 
 ```
 [+] ComfyUI: open https://<pod-id>-8188.proxy.runpod.net/?token=<token>
 ```
 
-After that one visit the browser remembers the token, and **Connect → HTTP Service Port 8188** opens ComfyUI directly. See [Access](#access-the-comfyui-token).
+After that one sign-in the browser remembers the token, and **Connect → HTTP Service Port 8188** opens ComfyUI directly. See [Access](#access-the-comfyui-token).
 
 ### 5. Subsequent boots
 
@@ -257,9 +257,10 @@ Identical to RunPod: nodes and models are on the instance disk; entrypoint skips
 ComfyUI runs code for whoever reaches it (custom nodes, ComfyUI-Manager), so the public port asks for a token. nginx on `8188` checks it and does not pass it on (header, cookie or `?token=`); ComfyUI itself only listens on `127.0.0.1:8189` inside the pod. ComfyUI still runs as root on the same machine, so anything that runs inside it (a custom node) can read the token's file.
 
 - **Where the token comes from**: `COMFYUI_TOKEN` (a RunPod secret, `{{ RUNPOD_SECRET_<name> }}`, so you know it ahead), else `OPEN_BUTTON_TOKEN` (Vast.ai, when it is 20+ characters of `A-Z a-z 0-9 _ -`), else one generated on the first boot and kept in `/workspace/.comfyui-token`. To get a new one, delete that file and restart the pod.
-- **In a browser**: open `https://<pod-id>-8188.proxy.runpod.net/?token=<token>` once. When the pod generated the token, it prints this link in its log (RunPod: **Connect → Logs**) on every boot, only there and never in `/workspace/comfyforge-boot.log`; a token you set yourself is not printed. The page sets a cookie and drops the token from the address bar; the browser remembers it for a year.
+- **In a browser**: open ComfyUI's address and type the token in the sign-in page; it says what to type for this pod (in the chat image, when the template sets no token, the chat's password: see the [chat README](chat/README.md#comfyuis-token)). Or open `https://<pod-id>-8188.proxy.runpod.net/?token=<token>` once. When the pod generated the token, it prints this link in its log (RunPod: **Connect → Logs**) on every boot, only there and never in `/workspace/comfyforge-boot.log`; a token you set yourself is not printed, and the log says where to type it instead. Either way the pod sets a cookie and the token never stays in the address bar; the browser remembers it for a year.
 - **From a script or arthouse**: send `Authorization: Bearer <token>`. For arthouse, set `ARTHOUSE_COMFYUI_AUTH="Bearer <token>"`.
-- **Without a token**: a page that says where the link is (HTTP 401). `/healthz` answers without it, for health checks.
+- **Without a token**: the sign-in page (HTTP 401). `/healthz` answers without it, for health checks.
+- **The sign-in page is slowed down**: about 30 tries a minute for the whole pod, right or wrong (behind RunPod's proxy every visitor has the same address), then HTTP 429 for a while; otherwise a guess past the limit would still tell right from wrong. It only holds back signing in: a browser already signed in, the link with `?token=` and the header are never held back. What it sets is a cookie with the token, never the password.
 - **The cookie only counts from ComfyUI's own pages**: a request from another site (another pod's page included) that carries it is refused (HTTP 403); a link from another site opens only ComfyUI's front page.
 - **Over plain HTTP** (Vast.ai's direct `http://<ip>:<port>`) the cookie travels unencrypted and the browser also sends it to other ports of that IP. Prefer Vast's HTTPS Open button, or send the header.
 - **`COMFYUI_AUTH_MODE=off`** drops the token, e.g. for a short-lived test pod. The log warns about it on every boot.
@@ -327,7 +328,7 @@ comfy-restart
 
 - **Entrypoint logs** appear under **Connect → Logs** (container stdout).
 - **Healthcheck**: the image has a `HEALTHCHECK` that GETs nginx's `127.0.0.1:8188/healthz` and ComfyUI's `127.0.0.1:8189` every 30s (with `start-period=600s` to cover the first boot). It shows up as `healthy` in `docker ps` once ComfyUI is up. RunPod does not use this to restart the pod — it's informational.
-- **401 on ComfyUI's URL**: open the link with `?token=` from the pod's log once (see [Access](#access-the-comfyui-token)). A pod that stops at boot with "COMFYUI_TOKEN must be at least 20 characters" has a token that is too short or has other characters; "Runpod did not find that secret" means `{{ RUNPOD_SECRET_<name> }}` names a secret that does not exist.
+- **401 on ComfyUI's URL**: type the token in the sign-in page, which says which one this pod takes, or open the link with `?token=` from the pod's log once (see [Access](#access-the-comfyui-token)). A pod that stops at boot with "COMFYUI_TOKEN must be at least 20 characters" has a token that is too short or has other characters; "Runpod did not find that secret" means `{{ RUNPOD_SECRET_<name> }}` names a secret that does not exist.
 - **Broken DNS** (rare on RunPod): the entrypoint already forces 8.8.8.8 / 1.1.1.1 if it detects resolution failure.
 - **Model not skipped even though it's already downloaded**: make sure the `filename` in the JSON matches exactly the file in `/workspace/models/<category>/`.
 - **Civitai returns HTML instead of a `.safetensors`**: invalid / expired token, or the model requires additional login (early access). Check `CIVITAI_TOKEN`.

@@ -34,6 +34,33 @@ for var in COMFYUI_TOKEN OPEN_BUTTON_TOKEN; do
     [[ -n "${!var:-}" ]] && COMFY_TOKEN_ENV+=("$var=${!var}")
     unset "$var"
 done
+unset COMFYUI_CHAT_TOKEN   # only ever set below, from the chat's password
+# One password for the pod: the chat's admin can already run code on the pod (Open
+# WebUI's Functions and Tools), so ComfyUI's port takes the same password when the
+# template sets no token of its own (COMFYUI_TOKEN and OPEN_BUTTON_TOKEN come first, in
+# the entrypoint). It goes to nginx as base64url of its UTF-8 (trimmed, NFC, without
+# "="), so any character works there; ComfyUI's sign-in page encodes what is typed the
+# same way. Only the sign-in page takes it, slowed down for every try (the cookie and the
+# header use the pod's own token), and only when it is 15+ characters (UTF-8 bytes),
+# never an unresolved Runpod secret, which anyone could guess.
+if [[ -n "${WEBUI_ADMIN_PASSWORD:-}" ]]; then
+    if [[ "$WEBUI_ADMIN_PASSWORD" == *"{{"* ]]; then
+        say "WEBUI_ADMIN_PASSWORD names a Runpod secret that was not found: ComfyUI's port"
+        say "will not take it. Create the secret under Runpod > Secrets, or fix the name."
+    else
+        chat_token=$(python3 -c 'import base64, os, unicodedata
+p = unicodedata.normalize("NFC", os.environ["WEBUI_ADMIN_PASSWORD"].strip())
+print(base64.urlsafe_b64encode(p.encode()).decode().rstrip("="))')
+        if (( ${#chat_token} >= 20 )); then
+            COMFY_TOKEN_ENV+=("COMFYUI_CHAT_TOKEN=$chat_token")
+        else
+            say "WEBUI_ADMIN_PASSWORD has fewer than 15 characters (or could not be read):"
+            say "ComfyUI's port takes only its own token (the link is in the Logs). Use 15+"
+            say "characters for one password for both."
+        fi
+        unset chat_token
+    fi
+fi
 
 # ----- The waiting page ---------------------------------------------------------
 # Until the chat is ready the public port shows waiting.html, which reads what is

@@ -98,7 +98,7 @@ RUN sed -i 's/\r$//' /usr/local/bin/comfy-entrypoint \
     # Check the template as the entrypoint fills it, in both modes (a throwaway token),
     # then drop the result: the real file is written at boot.
     && for mode in deny allow; do \
-         sed -e "s/__TOKEN__/build-check-token-0123456789/g" -e "s/__DEFAULT__/$mode/" \
+         sed -e "s/__TOKEN__/build-check-token-0123456789/g" -e "s/__PASSWORD__/build-check-password-0123456789/g" -e "s/__DEFAULT__/$mode/" \
              /etc/nginx/comfyui.conf.template > /etc/nginx/conf.d/comfyui.conf \
          && nginx -t || exit 1; \
        done \

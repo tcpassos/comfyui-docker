@@ -163,8 +163,8 @@ Versions up to 0.3.1 were published as `tcpassos/easel-stack`.
 | Volume | 60 GB at `/workspace` |
 
 Open `https://<pod id>-8080.proxy.runpod.net`, sign in, and ask for an image.
-ComfyUI is at `https://<pod id>-8188.proxy.runpod.net`: open it the first time with the
-link with its token (see "ComfyUI's token" below).
+ComfyUI is at `https://<pod id>-8188.proxy.runpod.net`: the first time, type the chat's
+password there (see "ComfyUI's token" below).
 
 First boot downloads the LLM (~18 GB with the preset, ~2 min with parallel ranges) and
 what the config lists (~5 GB for Anima, ~13 GB for Krea 2 with
@@ -178,12 +178,26 @@ shows that it is not ready.
 
 ### ComfyUI's token
 
-ComfyUI's port asks for a token, as in the base image ([Access](../README.md#access-the-comfyui-token)):
-the link with `?token=` from the pod's log once in a browser, or the header
-`Authorization: Bearer <token>` from a script or a local arthouse
-(`ARTHOUSE_COMFYUI_AUTH`). The token is `COMFYUI_TOKEN` when set (use a Runpod secret;
-it is not printed then), otherwise one generated on the first boot, kept in
-`/workspace/.comfyui-token` and printed as a link in the pod's log.
+ComfyUI's port asks for a token, as in the base image ([Access](../README.md#access-the-comfyui-token)).
+**One password for the pod**: when the template sets `WEBUI_ADMIN_PASSWORD` (15+
+characters) and neither `COMFYUI_TOKEN` nor `OPEN_BUTTON_TOKEN`, ComfyUI's sign-in page
+takes the chat's password. The chat's admin can already run code on the pod (Open
+WebUI's Functions and Tools), so this gives nobody more than the chat's password already
+does. It is the `WEBUI_ADMIN_PASSWORD` of the template on this boot: Open WebUI only takes
+it on a volume's first boot, so after changing the password inside the chat, or the
+secret later, the two differ. The password only works on the sign-in page, which allows
+about 30 tries a minute for the whole pod (about 43,000 a day: choose a password that is
+not a phrase people use); the cookie it sets, the link and the header use the pod's
+token. Someone who keeps trying can hold that page back; the link in the Logs still
+works.
+
+The token is `COMFYUI_TOKEN` when set (use a Runpod secret; it is not printed), else
+`OPEN_BUTTON_TOKEN` (Vast.ai), else one generated on the first boot, kept in
+`/workspace/.comfyui-token` and printed as a link in the pod's log (with a chat password
+too). Scripts and a local arthouse send the header `Authorization: Bearer <token>`
+(`ARTHOUSE_COMFYUI_AUTH`). The sign-in page and the pod's log say what to type. nginx's
+config in the container holds the chat's password (encoded, not hashed), like the rest
+of the pod's secrets that ComfyUI, as root, could read.
 `COMFYUI_AUTH_MODE=off` drops it. The chat's own arthouse reaches ComfyUI inside the pod,
 on `127.0.0.1:8189`, and needs no token; the token is not passed to the chat's
 services.

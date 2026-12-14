@@ -60,11 +60,12 @@ with a 64k context, up to ~5 GB for ComfyUI, ~29 tokens/s.
 | `8080/http` | Chat (Open WebUI, with login) and the generated images |
 | `8188/http` | ComfyUI, as in the template without the chat |
 
-ComfyUI asks for a token, here and in the template without the chat. On the first visit,
-open the address with `?token=<token>`; the browser remembers it after that. Without
-`COMFYUI_TOKEN`, the pod generates the token and prints the ready-made link in the Logs:
-`ComfyUI: open https://…/?token=…`. Scripts send the header
-`Authorization: Bearer <token>`. The chat does not need port 8188: to keep ComfyUI closed
+ComfyUI asks for a password. When you set `WEBUI_ADMIN_PASSWORD` (at least 15
+characters), it is **the same as the chat's**. Type it once on ComfyUI's page and the browser remembers it. With
+`COMFYUI_TOKEN` set, that token is the password instead. The pod also prints a
+ready-made link in the Logs when it generated its token: `ComfyUI: open https://…/?token=…`.
+Scripts send the header `Authorization: Bearer <token>` with the token (not the chat's
+password). The chat does not need port 8188: to keep ComfyUI closed
 for good, remove `8188/http` from the pod's ports.
 
 ## Environment variables
@@ -75,14 +76,14 @@ fills in.
 
 | Variable | In the template | What for |
 |---|---|---|
-| `WEBUI_ADMIN_PASSWORD` | empty | Chat password. Use a secret: `{{ RUNPOD_SECRET_<name> }}`; you choose the password once and the browser's password manager fills it in. If empty, a password is generated and saved to `/workspace/open-webui/admin-credentials.txt`. Only applies on the first boot of a new volume |
+| `WEBUI_ADMIN_PASSWORD` | empty | Chat password, and ComfyUI's too when it has 15+ characters and `COMFYUI_TOKEN` is empty. Use a secret: `{{ RUNPOD_SECRET_<name> }}`; you choose the password once and the browser's password manager fills it in. If empty, a password is generated and saved to `/workspace/open-webui/admin-credentials.txt`. Only applies on the first boot of a new volume |
 | `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | Chat login name |
 | `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Direct link to the `.gguf` on Hugging Face. **Required**: without it the pod does not start |
 | `LLM_SHA256` | hash of that model | Checks the file. **When you change `LLM_URL`, change it too or set `none`** |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | projector from the same repository | Vision: without it the LLM cannot see the previews |
 | `LLM_CTX` | `65536` | Context size |
 | `LLM_EXTRA_ARGS` | `--no-reasoning-preserve --reasoning-effort medium --reasoning-budget 8192 -ctk q8_0 -ctv q8_0` | Extra llama-server flags. Reasoning is capped at 8k tokens per reply, so the reply fits in the context that is left |
-| `COMFYUI_TOKEN` | empty | Token for port 8188. Use a secret (at least 20 characters from `A-Z a-z 0-9 _ -`). If empty, the pod generates one and keeps it in `/workspace/.comfyui-token` |
+| `COMFYUI_TOKEN` | empty | Token for port 8188, in place of the chat's password. Use a secret (at least 20 characters from `A-Z a-z 0-9 _ -`). If empty, the pod generates one, keeps it in `/workspace/.comfyui-token` and prints the link in the Logs |
 | `COMFYUI_AUTH_MODE` | `token` | `off` removes the token: anyone with the address can use ComfyUI and run code on the pod |
 | `CONFIG_URL` | Anima config | Everything ComfyUI installs: models, LoRAs and nodes (see below). **Required** on a new volume |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | — | For gated downloads and for the chat's searches (see "Civitai search"). Use secrets |
@@ -230,9 +231,10 @@ comfyforge-boot.log   installation of the ComfyUI models
 | The chat answers but does not generate an image | `/workspace/logs/arthouse.log` and `comfyforge-boot.log` (image model missing?) |
 | The LLM does not start | `/workspace/logs/fetch.log` (download or hash) and `llama.log` (VRAM) |
 | The pod restarts right at the start | Pod logs: `LLM_URL` missing, `CONFIG_URL` missing on a new volume, or the arthouse install failed (`/workspace/logs/install.log`) |
-| ComfyUI (port 8188) answers 401 | Open the address once with `?token=` (the ready-made link is in the Logs when the pod generated the token) |
+| ComfyUI (port 8188) asks for a password | Type the chat's password (or `COMFYUI_TOKEN`, when set); the page says which. When the pod generated the token, the ready-made link is in the Logs |
+| ComfyUI says "Too many sign-in attempts" | More than about 30 tries in a minute on this pod. Wait a minute. A browser already signed in is not affected |
 | The pod stops at boot with "COMFYUI_TOKEN must be at least 20 characters" or "Runpod did not find that secret" | `COMFYUI_TOKEN` too short, with other characters, or pointing to a secret that does not exist |
-| The password does not work after changing the secret | The login variables only apply on the first boot; change the password in the Open WebUI profile |
+| The password does not work after changing the secret | The chat only takes `WEBUI_ADMIN_PASSWORD` on the first boot; change the password in the Open WebUI profile. ComfyUI (port 8188) takes the template's new value on every boot, so there the new password works |
 
 ## Known limitations
 

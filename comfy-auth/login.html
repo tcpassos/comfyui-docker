@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ComfyUI: sign in</title>
+<!-- A template: comfy-entrypoint writes 401.html from it on every boot, filling in the
+     label (what to type, for where this pod's token came from) and data-encode ("chat"
+     when the token is the chat's password, sent as base64url of its UTF-8; "plain"
+     otherwise). -->
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:4rem auto;padding:0 1rem;color:#ddd;background:#16161a}
+code{background:#2a2a30;padding:.1em .3em;border-radius:4px}
+label{display:block;margin:1.5rem 0 .3rem}
+input{box-sizing:border-box;width:100%;font:inherit;padding:.5rem .6rem;border-radius:6px;border:1px solid #444;background:#222228;color:#eee}
+button{margin-top:.8rem;font:inherit;padding:.5rem 1.2rem;border-radius:6px;border:0;background:#4a7cff;color:#fff;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+#msg{min-height:1.5em;color:#ff8a8a}
+small{color:#999}
+</style>
+</head>
+<body>
+<h1>ComfyUI</h1>
+<form id="login" data-encode="__ENCODE__">
+  <input type="text" name="username" autocomplete="username" value="comfyui" hidden>
+  <label for="password">__HINT__</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+  <button type="submit">Open ComfyUI</button>
+  <p id="msg" role="alert"></p>
+</form>
+<p><small>This browser remembers it after one sign-in. Scripts send the header
+<code>Authorization: Bearer &lt;token&gt;</code>.</small></p>
+<script>
+(function () {
+  var form = document.getElementById('login'), input = document.getElementById('password'),
+      msg = document.getElementById('msg'), button = form.querySelector('button');
+  // The chat's password becomes the token the pod derived from it: trimmed, NFC,
+  // UTF-8, base64url without "=" (as chat/start.sh does).
+  function b64url(text) {
+    var bytes = new TextEncoder().encode(text), bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var value = input.value.trim();
+    if (form.dataset.encode === 'chat') value = b64url(value.normalize('NFC'));
+    button.disabled = true; msg.textContent = '';
+    // The right password gets the pod's cookie (a 204); it never reaches the address
+    // bar or the history. Then the page this browser asked for loads again, now signed in.
+    fetch('/__comfy_login', {cache: 'no-store', credentials: 'same-origin',
+                             headers: {'X-Comfy-Password': value}})
+      .then(function (r) {
+        if (r.ok) {
+          msg.textContent = 'Signed in. If this page comes back, this browser is blocking cookies for this site.';
+          location.replace(location.href); return;
+        }
+        button.disabled = false;
+        msg.textContent = r.status === 429
+          ? 'Too many sign-in attempts on this pod. Wait a minute and try again (the link in the pod\'s log still works).'
+          : 'That is not it. Check it and try again.';
+      })
+      .catch(function () {
+        button.disabled = false;
+        msg.textContent = 'Could not reach the pod. Try again.';
+      });
+  });
+})();
+</script>
+</body>
+</html>
