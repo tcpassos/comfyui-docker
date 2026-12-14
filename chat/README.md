@@ -156,8 +156,13 @@ ComfyUI is at `https://<pod id>-8188.proxy.runpod.net`.
 
 First boot downloads the LLM (~18 GB with the preset, ~2 min with parallel ranges) and
 what the config lists (~5 GB for Anima, ~13 GB for Krea 2 with
-`krea2_turbo_nvfp4.safetensors`, ~19 GB for both), then loads the LLM. Port 8080 opens only after
-Open WebUI has its admin account, so nobody else can claim the first sign-up.
+`krea2_turbo_nvfp4.safetensors`, ~19 GB for both), then loads the LLM. Until the chat can answer, port 8080 shows a page that says what
+is loading (the LLM download with its progress, the LLM loading on the GPU, the chat's
+setup, or what failed) and opens the chat by itself, with the arthouse model already
+selected, once the LLM answers and Open WebUI has its admin account. That page never
+reaches Open WebUI, so nobody else can claim the first sign-up. Before it, while
+ComfyUI's own models download and ComfyUI starts, the port is still closed and Runpod
+shows that it is not ready.
 
 ComfyUI has no login, here as in the base image: whoever has the pod's address can use
 it, and through it run code on the pod. The chat's password and tokens are not passed

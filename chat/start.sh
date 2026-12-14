@@ -3,7 +3,8 @@
 #  comfyui-cloud-chat entrypoint. Starts, in the background:
 #    1. the LLM download (parallel ranges, sha256) and then llama-server
 #    2. arthouse over HTTP (MCP for Open WebUI, signed image URLs)
-#    3. Open WebUI, then its one-time setup, and only then the public port
+#    3. Open WebUI, then its one-time setup, and once the LLM answers, the chat on the
+#       public port; until then that port shows a page that says what is loading
 #  and hands the foreground to the comfyui-cloud entrypoint (ComfyUI + nginx).
 #  Each background service restarts if it dies. Logs: /workspace/logs/.
 # =============================================================================
@@ -24,6 +25,26 @@ fi
 mkdir -p "$LOGS" "$MODELS" "$ARTHOUSE_DATA" "$OWUI_DATA"
 
 say() { echo -e "\e[35m[stack]\e[0m $*"; }
+
+# ----- The waiting page ---------------------------------------------------------
+# Until the chat is ready the public port shows waiting.html, which reads what is
+# loading from small JSON files here: llm.json and chat.json (written only by this
+# script: llm by the LLM part, chat by the Open WebUI part) and fetch.json (download
+# progress, from arthouse-fetch-model). Only fixed words go in them, never a URL.
+STATUS="/run/arthouse-stack"
+rm -rf "$STATUS" && mkdir -p "$STATUS" && chmod 755 "$STATUS"
+status() {  # status <llm|chat> <phase> [reason]
+    jq -n --arg p "$2" --arg r "${3:-}" '{phase: $p, reason: $r}' > "$STATUS/$1.json.tmp" \
+        && chmod 644 "$STATUS/$1.json.tmp" && mv -f "$STATUS/$1.json.tmp" "$STATUS/$1.json"
+}
+install_site() {  # install_site <conf>: the public port's server block, swapped in whole
+    local dest=/etc/nginx/conf.d/arthouse-stack.conf
+    sed "s/listen 8080;/listen ${STACK_PORT};/" "$1" > "$dest.tmp" && mv -f "$dest.tmp" "$dest"
+}
+status llm starting
+status chat starting
+# A container that ran before has the full chat in conf.d: put the page back first.
+install_site /opt/arthouse-stack/nginx-waiting.conf
 
 # ----- The LLM is chosen by the template, not by the image ----------------------
 if [[ -z "${LLM_URL:-}" ]]; then
@@ -90,15 +111,36 @@ export LLM_FILE MMPROJ_FILE LLM_ALIAS
 
 (
     say "fetching the LLM into $MODELS"
+    status llm download
+    export FETCH_STATUS="$STATUS/fetch.json"
     if [[ -n "$MMPROJ_FILE" ]]; then
         arthouse-fetch-model "$MMPROJ_URL" "$MMPROJ_FILE" "${MMPROJ_SHA256:-}" >> "$LOGS/fetch.log" 2>&1 \
-            || { say "mmproj download failed, see $LOGS/fetch.log"; exit 1; }
+            || { say "mmproj download failed, see $LOGS/fetch.log"; status llm failed download; exit 1; }
     fi
     arthouse-fetch-model "$LLM_URL" "$LLM_FILE" "${LLM_SHA256:-}" >> "$LOGS/fetch.log" 2>&1 \
-        || { say "LLM download failed, see $LOGS/fetch.log"; exit 1; }
+        || { say "LLM download failed, see $LOGS/fetch.log"; status llm failed download; exit 1; }
     say "starting llama-server"
+    status llm loading
+    # Exits of llama-server from this boot on: three in a row tell the page it fails.
+    touch "$LOGS/llama.log"
+    exits() { grep -c "^\[stack\] llama exited" "$LOGS/llama.log"; }
+    exits_before=$(exits)
     keep_running llama bash -c run_llm
-    wait
+    # llama-server answers /health with 503 while it loads the model, 200 once it can
+    # chat. It is watched for good: after a crash keep_running starts it again.
+    state=loading
+    while true; do
+        if curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:8000/health 2>/dev/null; then
+            [[ "$state" == ready ]] || { say "llama-server ready"; status llm ready; state=ready; }
+            exits_before=$(exits)
+        elif (( $(exits) - exits_before >= 3 )); then
+            [[ "$state" == failed ]] || { say "llama-server keeps exiting, see $LOGS/llama.log"
+                                          status llm failed llm-crash; state=failed; }
+        elif [[ "$state" != loading ]]; then
+            status llm loading; state=loading
+        fi
+        sleep 3
+    done
 ) &
 
 # ----- 2. arthouse, installed from GitHub at ARTHOUSE_REF -----------------------------
@@ -160,7 +202,7 @@ keep_running open-webui env \
 
 (
     if ! wait_http http://127.0.0.1:3000/health 900; then
-        say "Open WebUI did not come up, see $LOGS/open-webui.log"; exit 1
+        say "Open WebUI did not come up, see $LOGS/open-webui.log"; status chat failed webui; exit 1
     fi
     : > "$LOGS/provision.log"
     for _ in 1 2 3 4 5; do
@@ -169,13 +211,25 @@ keep_running open-webui env \
         sleep 10
     done
     if ! grep -q "\[webui\] ready" "$LOGS/provision.log"; then
-        say "Open WebUI setup failed, public port stays closed; see $LOGS/provision.log"; exit 1
+        say "Open WebUI setup failed, the chat stays closed; see $LOGS/provision.log"
+        status chat failed setup; exit 1
     fi
-    sed "s/listen 8080;/listen ${STACK_PORT};/" /opt/arthouse-stack/nginx-stack.conf \
-        > /etc/nginx/conf.d/arthouse-stack.conf
-    # nginx is started by the comfyui-cloud entrypoint once ComfyUI is up; if it is
-    # already running, load the new server block now.
-    pgrep -x nginx >/dev/null && nginx -s reload
+    status chat ready
+    # Open WebUI reads the model list when its page loads: opened before the LLM
+    # answers, it shows no model and stays that way. So the chat opens only then.
+    until [[ "$(jq -r .phase "$STATUS/llm.json" 2>/dev/null)" == ready ]]; do sleep 3; done
+    install_site /opt/arthouse-stack/nginx-stack.conf
+    # nginx is started by the comfyui-cloud entrypoint once ComfyUI is up, and reads
+    # the new server block then. If it already runs, reload it while the port still
+    # gives the waiting page's 503 (a reload sent while it is still starting can be
+    # missed); any other answer means the chat's block is in.
+    while true; do
+        code=$(curl -s --max-time 5 -o /dev/null -w "%{http_code}" \
+                   "http://127.0.0.1:${STACK_PORT}/api/version" 2>/dev/null)
+        [[ "$code" == 503 ]] || [[ "$code" == 000 ]] || break
+        [[ "$code" == 503 ]] && pgrep -x nginx >/dev/null && nginx -s reload 2>/dev/null
+        sleep 5
+    done
     say "chat open at $PUBLIC_URL"
 ) &
 

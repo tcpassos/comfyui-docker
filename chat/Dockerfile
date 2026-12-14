@@ -10,7 +10,8 @@
 #  on boot, at ARTHOUSE_REF and DANBOORU_REF, into the volume (install-apps.sh). A
 #  change to either needs a push and a pod restart, not a new image.
 #
-#  Public ports: 8080 (Open WebUI, with its own login, and /images/ from arthouse) and
+#  Public ports: 8080 (Open WebUI, with its own login, and /images/ from arthouse; a
+#  page that says what is loading until the LLM answers) and
 #  8188 (ComfyUI, as in the base image). llama-server (8000), arthouse's /mcp (8765),
 #  mcp-danbooru (8766) and the Civitai search server (8767) stay inside.
 # =============================================================================
@@ -76,7 +77,14 @@ COPY fetch-model.py /usr/local/bin/arthouse-fetch-model
 COPY provision-webui.py /usr/local/bin/arthouse-provision-webui
 COPY start.sh /usr/local/bin/arthouse-stack-start
 COPY install-apps.sh /usr/local/bin/arthouse-install-apps
-COPY nginx-stack.conf /opt/arthouse-stack/nginx-stack.conf
+COPY nginx-stack.conf nginx-waiting.conf /opt/arthouse-stack/
+COPY waiting.html /opt/arthouse-stack/waiting/index.html
+# The page the public port shows while the stack starts (start.sh puts it in place on
+# every boot): checked here so a broken file fails the build, not the pod's nginx.
+RUN cp /opt/arthouse-stack/nginx-stack.conf /etc/nginx/conf.d/arthouse-stack.conf \
+    && nginx -t \
+    && cp /opt/arthouse-stack/nginx-waiting.conf /etc/nginx/conf.d/arthouse-stack.conf \
+    && nginx -t
 RUN chmod +x /usr/local/bin/arthouse-fetch-model /usr/local/bin/arthouse-provision-webui \
               /usr/local/bin/arthouse-stack-start /usr/local/bin/arthouse-install-apps
 

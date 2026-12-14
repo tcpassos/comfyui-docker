@@ -20,7 +20,8 @@ Imagem: `tcpassos/comfyui-cloud-chat:0.9.0`, construída sobre `tcpassos/comfyui
 2. **Deploy** com uma GPU de 48 GB (veja abaixo).
 3. Espere ~5–6 minutos no primeiro boot (download do LLM e do modelo de imagem).
 4. Abra `https://<id do pod>-8080.proxy.runpod.net` e entre com `admin@arthouse.local` e a
-   senha que você escolheu.
+   senha que você escolheu. Se o assistente ainda estiver carregando, a página mostra o
+   que falta e abre o chat sozinha quando ele estiver pronto.
 5. Peça uma imagem, ou clique numa das sugestões da tela inicial. Cada pedido leva de
    1 a 5 minutos.
 

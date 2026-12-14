@@ -9,10 +9,15 @@ pieces taken from a queue, and a connection that breaks or turns slow is dropped
 its piece goes on from where it stopped: a host can slow an old connection to a
 trickle without closing it. A file already at <dest> with the right size (and hash,
 when given) is kept. Set HF_TOKEN for a gated repository.
+
+With FETCH_STATUS set to a path, the progress is written there as JSON, for the chat's
+waiting page: {"file", "done", "total"} every couple of seconds while downloading, and
+{"file", "verifying": true} while the sha256 is checked.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import queue
 import sys
@@ -35,6 +40,47 @@ _SLOW = "the connection was too slow"
 ATTEMPTS = 3
 
 
+class _Progress:
+    """Bytes written so far, saved to FETCH_STATUS at most every STATUS_EVERY seconds."""
+
+    def __init__(self, path: str, name: str):
+        self.path, self.name = path, name
+        self.done, self.total, self.last = 0, 0, 0.0
+        self.lock = threading.Lock()
+
+    def write(self, **fields) -> None:
+        if not self.path:
+            return
+        tmp = self.path + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"file": self.name, **fields}, f)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass   # the waiting page is a nicety: never fail a download over it
+
+    def start(self, total: int) -> None:
+        with self.lock:
+            self.done, self.total, self.last = 0, total, time.monotonic()
+            self.write(done=0, total=total)
+
+    def add(self, n: int, force: bool = False) -> None:
+        with self.lock:
+            self.done += n
+            now = time.monotonic()
+            if force or now - self.last >= STATUS_EVERY:
+                self.last = now
+                self.write(done=self.done, total=self.total)
+
+    def verifying(self) -> None:
+        with self.lock:
+            self.write(verifying=True)
+
+
+STATUS_EVERY = 2.0
+_progress = _Progress("", "")
+
+
 def _request(url: str, method: str = "GET", headers: dict | None = None):
     headers = dict(headers or {})
     token = os.environ.get("HF_TOKEN", "").strip()
@@ -50,6 +96,7 @@ def _size(url: str) -> int:
 
 
 def _sha256(path: str) -> str:
+    _progress.verifying()
     h = hashlib.sha256()
     with open(path, "rb") as f:
         while block := f.read(CHUNK):
@@ -91,6 +138,7 @@ def _download(url: str, part: str, size: int) -> None:
         t.join()
     if errors:
         raise SystemExit("download failed: " + "; ".join(errors))
+    _progress.add(0, force=True)
 
 
 def _fetch_range(url: str, part: str, start: int, end: int,
@@ -107,6 +155,7 @@ def _fetch_range(url: str, part: str, start: int, end: int,
             while pos <= end and (chunk := r.read1(min(CHUNK, end + 1 - pos))):
                 f.write(chunk)
                 pos += len(chunk)
+                _progress.add(len(chunk))
                 now = time.monotonic()
                 if now - mark >= window:
                     if pos - mark_pos < SLOW_RATE * (now - mark):
@@ -118,9 +167,11 @@ def _fetch_range(url: str, part: str, start: int, end: int,
 
 
 def main() -> None:
+    global _progress
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     url, dest = sys.argv[1], sys.argv[2]
+    _progress = _Progress(os.environ.get("FETCH_STATUS", ""), os.path.basename(dest))
     want = sys.argv[3].lower() if len(sys.argv) > 3 and sys.argv[3] else None
     os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
     size = _size(url)
@@ -133,6 +184,7 @@ def main() -> None:
 
     part = dest + ".part"
     print(f"[fetch] {url} -> {dest} ({size / 1e9:.1f} GB, {THREADS} connections)", flush=True)
+    _progress.start(size)
     _download(url, part, size)
     if want:
         got = _sha256(part)
