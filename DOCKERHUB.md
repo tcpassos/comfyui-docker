@@ -61,11 +61,16 @@ Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import
 | `SAGE_PREBUILT_TAG` | _(empty)_ | Pin one release tag (rollback). Empty = newest release matching torch/CUDA/Python. |
 | `SAGE_BUILD_JOBS` | `4` | `MAX_JOBS` for the fallback source build (lower it on small instances). |
 | `UPDATE_NODES` | `false` | `git pull` unpinned custom nodes on every boot. |
-| `PORT` | `8188` | ComfyUI / nginx port. |
+| `COMFYUI_PORT` | `8188` | ComfyUI / nginx port. |
+| `COMFYUI_TOKEN` | generated | The token ComfyUI's port asks for (at least 20 characters of `A-Z a-z 0-9 _ -`; use a secret). Empty: generated on first boot and kept in `/workspace/.comfyui-token`. |
+| `COMFYUI_AUTH_MODE` | `token` | `off` drops the token: whoever has the address can use ComfyUI and run code on the pod. |
 | `OPEN_BUTTON_PORT` | — | *(Vast.ai)* Sets the blue **Open** button target. |
-| `OPEN_BUTTON_TOKEN` | — | *(Vast.ai)* Bearer token appended to the Open URL. |
-| `FILEBROWSER_PASSWORD` | random | Admin password for File Browser at `/files/`. Printed in the boot log if random. |
+| `OPEN_BUTTON_TOKEN` | — | *(Vast.ai)* Appended to the Open URL as `?token=`; used as ComfyUI's token when `COMFYUI_TOKEN` is not set. |
 | `GH_TOKEN` | — | Optional — raises GitHub API rate limit when querying Sage releases. |
+
+### Access
+
+ComfyUI's port asks for a token: ComfyUI runs code for whoever reaches it. Open the link the pod prints in its log (`ComfyUI: open https://…/?token=…`) once and the browser remembers it; scripts send `Authorization: Bearer <token>`. `/healthz` answers without it.
 
 ---
 
@@ -89,7 +94,7 @@ Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import
 3. `uv pip install -r` all node requirements in a single resolver pass.
 4. Download models in `models[]` with `aria2c` (up to 16 connections/file, falls back to `curl`).
 5. Install SageAttention (prebuilt → cache → source → PyPI fallback).
-6. Start ComfyUI behind nginx on port `8188`.
+6. Start ComfyUI behind nginx on port `8188`, and print ComfyUI's link with its token in the container log.
 
 Subsequent boots are ~30 s: nodes and models are already on the volume.
 

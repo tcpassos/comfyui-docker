@@ -26,6 +26,15 @@ mkdir -p "$LOGS" "$MODELS" "$ARTHOUSE_DATA" "$OWUI_DATA"
 
 say() { echo -e "\e[35m[stack]\e[0m $*"; }
 
+# ComfyUI's token is for the comfyui-cloud entrypoint (its nginx) only: kept aside here
+# and handed back to it at the end, so the chat's services never get it. arthouse
+# reaches ComfyUI inside the pod, on 127.0.0.1:8189, without it.
+COMFY_TOKEN_ENV=()
+for var in COMFYUI_TOKEN OPEN_BUTTON_TOKEN; do
+    [[ -n "${!var:-}" ]] && COMFY_TOKEN_ENV+=("$var=${!var}")
+    unset "$var"
+done
+
 # ----- The waiting page ---------------------------------------------------------
 # Until the chat is ready the public port shows waiting.html, which reads what is
 # loading from small JSON files here: llm.json and chat.json (written only by this
@@ -161,7 +170,7 @@ export ARTHOUSE_SKILL="$ARTHOUSE_HOME/skills/generate-image/SKILL.md"
 say "starting arthouse"
 keep_running arthouse env \
     ARTHOUSE_TRANSPORT=http ARTHOUSE_HTTP_HOST=127.0.0.1 ARTHOUSE_HTTP_PORT=8765 \
-    ARTHOUSE_PUBLIC_URL="$PUBLIC_URL" ARTHOUSE_COMFYUI_URL=http://127.0.0.1:8188 \
+    ARTHOUSE_PUBLIC_URL="$PUBLIC_URL" ARTHOUSE_COMFYUI_URL=http://127.0.0.1:8189 \
     ARTHOUSE_DATA_DIR="$ARTHOUSE_DATA" ARTHOUSE_RENDER_WAIT="${ARTHOUSE_RENDER_WAIT:-170}" \
     ARTHOUSE_COMFYUI_MODELS_DIR="$MODELS" ARTHOUSE_COMFYUI_OUTPUT_DIR="$WORKSPACE/output" \
     ARTHOUSE_COMFYUI_RESTART=comfy-restart \
@@ -238,4 +247,5 @@ keep_running open-webui env \
 # do not need them, so they are not passed on.
 exec env -u WEBUI_ADMIN_EMAIL -u WEBUI_ADMIN_PASSWORD -u WEBUI_SECRET_KEY \
     -u ARTHOUSE_HTTP_TOKEN -u DANBOORU_HTTP_TOKEN \
+    "${COMFY_TOKEN_ENV[@]}" \
     /usr/local/bin/comfy-entrypoint "$@"
