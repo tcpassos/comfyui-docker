@@ -58,6 +58,7 @@ Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import
 | `INSTALL_SAGE` | `true` | Install SageAttention 2.x at boot. |
 | `SAGE_PREBUILT` | `true` | Try a prebuilt wheel matching your GPU's SM before any source build. |
 | `SAGE_PREBUILT_REPO` | `tcpassos/sage-wheels-linux` | GitHub repo for prebuilt Sage wheels. |
+| `SAGE_PREBUILT_TAG` | _(empty)_ | Pin one release tag (rollback). Empty = newest release matching torch/CUDA/Python. |
 | `SAGE_BUILD_JOBS` | `4` | `MAX_JOBS` for the fallback source build (lower it on small instances). |
 | `UPDATE_NODES` | `false` | `git pull` unpinned custom nodes on every boot. |
 | `PORT` | `8188` | ComfyUI / nginx port. |

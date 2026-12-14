@@ -72,24 +72,29 @@ torch 2.12.0+cu130 cuda 13.0 tv 0.27.0+cu130 ta 2.11.0+cu130
 
 ### About SageAttention install order
 
-Sage 2.x has to match the GPU's compute capability (SM 75/80/86/89/90/120),
-so it can't ship in the image. The entrypoint resolves it at boot in this
-order — first one that succeeds wins:
+Sage 2.x has to match the GPU's compute capability (SM 80/86/89/90/120) and
+the image's exact torch / CUDA / Python, so it can't ship in the image. The
+entrypoint resolves it at boot in this order — first one that succeeds wins:
 
-1. **Volume cache**: `/workspace/cache/sage_wheels/sageattention-<ver>-<SM>-cp<py>-cp<py>-linux_x86_64.whl`
-   left from a previous boot of the same instance type.
-2. **Prebuilt release**: GitHub release on `$SAGE_PREBUILT_REPO`
+1. **Prebuilt release**: the newest GitHub release (by publish date) on
+   `$SAGE_PREBUILT_REPO`
    (default [`tcpassos/sage-wheels-linux`](https://github.com/tcpassos/sage-wheels-linux))
-   whose tag matches the running `torch-X-cuY-pyZ` combo and that ships a
-   wheel for the GPU's SM. Downloaded into the volume cache, so step 1
-   handles future boots.
-3. **Local source build** for the detected SM — **only if the image was
-   built FROM a `pytorch/pytorch:*-devel` base** (the default `-runtime`
-   base ships no nvcc). ~5 min, ~6 GB RAM when available. Also cached.
-4. **PyPI `sageattention`** (Sage 1.x) as last resort — works but lacks
-   `per_warp_int8_cuda` used by some custom nodes.
+   whose tag contains the running `torch-X-cuY-pyZ` combo and that ships a
+   wheel for the GPU's SM — or exactly `$SAGE_PREBUILT_TAG` when set. The
+   wheel is cached per release tag in
+   `/workspace/cache/sage_wheels/<tag>/`, so later boots skip the download
+   and a new release or torch bump never reuses a mismatched wheel.
+2. **Volume cache**, e.g. when GitHub can't be reached: the newest cached
+   prebuilt wheel for this torch/CUDA/Python combo and SM.
+3. **Local source build** for the detected SM, pinned to `$SAGE_SOURCE_REF` —
+   **only if the image was built FROM a `pytorch/pytorch:*-devel` base**
+   (the default `-runtime` base ships no nvcc). ~5 min, ~6 GB RAM. Also cached.
+4. **PyPI `sageattention`** (Sage 1.x, Triton only) as last resort — works but
+   lacks the CUDA kernels some custom nodes use.
 
-Set `SAGE_PREBUILT=false` to skip step 2, or `INSTALL_SAGE=false` to skip
+GPUs Sage 2.x has no kernels for (Turing / SM 75, SM 100) go straight to step 4.
+
+Set `SAGE_PREBUILT=false` to skip step 1, or `INSTALL_SAGE=false` to skip
 the whole Sage setup.
 
 ### Boot-time speed optimizations
@@ -148,6 +153,8 @@ RunPod Console → **Templates** → **+ New Template**:
 | `INSTALL_SAGE` | `true` (default) — install SageAttention 2.x at boot if not already present. Set to `false` to skip entirely. |
 | `SAGE_PREBUILT` | `true` (default) — before building from source, try to download a prebuilt wheel from `$SAGE_PREBUILT_REPO` matching the running torch / CUDA / Python / GPU SM. Set to `false` to force a local build. |
 | `SAGE_PREBUILT_REPO` | `tcpassos/sage-wheels-linux` (default) — GitHub `owner/name` to look up prebuilt Sage wheels from. |
+| `SAGE_PREBUILT_TAG` | empty (default) — pin one release tag of `$SAGE_PREBUILT_REPO` (e.g. to roll back after a bad release). Empty = newest release matching torch/CUDA/Python. |
+| `SAGE_SOURCE_REF` | pinned commit (default) — `thu-ml/SageAttention` ref used by the source-build fallback. |
 | `SAGE_BUILD_JOBS` | `4` (default) — `MAX_JOBS` passed to the source build when the prebuilt path is skipped/unavailable. Lower it on small instances (1 for 4–8 GB RAM, 2 for 8–16 GB). |
 | `GH_TOKEN` | optional — GitHub token used only to raise the public REST API rate limit (60 → 5000 req/h) when querying releases. Not required for public repos. |
 
