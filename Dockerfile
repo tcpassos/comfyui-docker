@@ -49,8 +49,8 @@ RUN git clone --depth 1 --branch "${COMFYUI_VERSION}" \
         https://github.com/comfyanonymous/ComfyUI.git "${COMFYUI_HOME}"
 
 # Verify the base image actually provides the expected torch/CUDA stack.
-# Accepts CUDA 12.x or 13.x so the same Dockerfile builds both the
-# `:latest` (cu130) and `:cu128` tags via --build-arg BASE_IMAGE.
+# Accepts CUDA 12.x or 13.x so a CUDA 12 variant can still be built from
+# this Dockerfile via --build-arg BASE_IMAGE (the old `:cu128` tag is retired).
 ENV INSTALL_SAGE=${INSTALL_SAGE}
 RUN python3 -c "import torch, torchvision, torchaudio; print('torch', torch.__version__, 'cuda', torch.version.cuda); assert torch.version.cuda.split('.')[0] in ('12','13'), torch.version.cuda"
 

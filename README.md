@@ -10,11 +10,11 @@ Everything heavy ships in the image; what changes per workflow lives in `/worksp
 | Tag                                 | Base image                                            | torch          | CUDA  | Min NVIDIA driver | Paired Sage release                  | When to pick                                                                                  |
 |-------------------------------------|-------------------------------------------------------|----------------|-------|-------------------|--------------------------------------|-----------------------------------------------------------------------------------------------|
 | `tcpassos/comfyui-cloud:latest`     | `pytorch/pytorch:2.12.0-cuda13.0-cudnn9-runtime`      | 2.12.0+cu130   | 13.0  | R580+             | `sage-2.2.0-torch-2.12.0-cu130-py312` | Default for **deploy** (runtime provisioning via `CONFIG_URL`). Blackwell (RTX 5090, B200) and any pod whose host advertises CUDA ≥ 13. |
-| `tcpassos/comfyui-cloud:bake-v1`    | *(same image ID as `latest` today; pinned bake contract)* | 2.12.0+cu130 | 13.0  | R580+             | `sage-2.2.0-torch-2.12.0-cu130-py312` | Stable `FROM` base for **bake** (ComfyForge `--base`). Pin `v1` so a future `bake-v2` breaking change won't rebuild your bake'd image differently. |
+| `tcpassos/comfyui-cloud:bake-v1`    | *(re-tagged from `latest` at release time, can lag behind it; pinned bake contract)* | 2.12.0+cu130 | 13.0  | R580+             | `sage-2.2.0-torch-2.12.0-cu130-py312` | Stable `FROM` base for **bake** (ComfyForge `--base`). Pin `v1` so a future `bake-v2` breaking change won't rebuild your bake'd image differently. |
 | `tcpassos/comfyui-cloud:cu130`      | `pytorch/pytorch:2.12.0-cuda13.0-cudnn9-runtime`      | 2.12.0+cu130   | 13.0  | R580+             | `sage-2.2.0-torch-2.12.0-cu130-py312` | Explicit CUDA 13 pin. Re-tagged from `:latest` at each release, but not guaranteed to track every `:latest` push. |
-| `tcpassos/comfyui-cloud:cu128`      | `pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime`      | 2.11.0+cu128   | 12.8  | R555+             | `sage-2.2.0-torch-2.11.0-cu128-py312` | Older drivers (A40, A100, L40 on hosts stuck on R5xx). Pre-flight aborts `:latest` on these.  |
+| `tcpassos/comfyui-cloud:cu128`      | `pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime`      | 2.11.0+cu128   | 12.8  | 525.60.13+        | `sage-2.2.0-torch-2.11.0-cu128-py312` | **Retired, frozen since May 2026** (ComfyUI v0.21.1, not rebuilt). Kept only so existing pins keep working; Anima models produce noise on it. On an older-driver host, deploy another pod filtered by CUDA ≥ 13.0. |
 
-All tags ship the same entrypoint, nginx setup, custom-node provisioning and pre-flight GPU check. The only difference is the torch / CUDA stack baked into the base image (and `bake-v1` is just an alias that pins the bake contract version). The entrypoint queries [`tcpassos/sage-wheels-linux`](https://github.com/tcpassos/sage-wheels-linux) at boot and pulls the wheel whose `torch-X-cuY-pyZ` tag matches the running container and whose SM matches the detected GPU.
+All maintained tags (`latest`, `cu130`, `bake-v1`) are built from the same Dockerfile on the CUDA 13 base, with the same entrypoint, nginx setup, custom-node provisioning and pre-flight GPU check; they differ only in when they were last re-tagged (`bake-v1` pins the bake contract version). The entrypoint queries [`tcpassos/sage-wheels-linux`](https://github.com/tcpassos/sage-wheels-linux) at boot and pulls the wheel whose `torch-X-cuY-pyZ` tag matches the running container and whose SM matches the detected GPU.
 
 The Sage compatibility matrix lives at [tcpassos/sage-wheels-linux](https://github.com/tcpassos/sage-wheels-linux#supported-matrix).
 
@@ -46,14 +46,7 @@ docker push tcpassos/comfyui-cloud:bake-v1
 
 > Only bump `:bake-v1` → `:bake-v2` when the **bake interface changes** (e.g., directory layout, env contract, base assumptions). Routine entrypoint / nginx / Sage updates should keep `:bake-v1` moving in sync with `:latest`.
 
-Build the CUDA 12.8 variant from the **same Dockerfile** via `--build-arg BASE_IMAGE`:
-
-```powershell
-docker build `
-  --build-arg BASE_IMAGE=pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime `
-  -t tcpassos/comfyui-cloud:cu128 C:\dev\comfyui-docker
-docker push tcpassos/comfyui-cloud:cu128
-```
+The `:cu128` tag is retired and no longer built. PyTorch 2.12 dropped CUDA 12.8 wheels, so a CUDA 12 variant, if one is ever needed again, would be a new `:cu126` built from the same Dockerfile with `--build-arg BASE_IMAGE=pytorch/pytorch:2.12.0-cuda12.6-cudnn9-runtime` and a matching Sage wheel.
 
 > Final size: ~7.2 GB (using the `pytorch/pytorch:*-runtime` base; the previous `-devel` base produced an image of ~16 GB). Build takes ~5–10 min on a good connection.
 
@@ -162,11 +155,9 @@ RunPod Console → **Templates** → **+ New Template**:
 
 Templates → your template → **Deploy**:
 
-- **GPU**: pick the tag that matches the host's driver:
-  - `:latest` / `:cu130` (CUDA 13) needs NVIDIA driver **≥ 580 (R580)**. Use the **CUDA Version ≥ 13.0** filter on RunPod / Vast.ai.
-  - `:cu128` (CUDA 12.8) needs NVIDIA driver **≥ 555 (R555)**. Use **CUDA Version ≥ 12.8**.
+- **GPU**: the image (CUDA 13) needs NVIDIA driver **≥ 580 (R580)**. Use the **CUDA Version ≥ 13.0** filter on RunPod / Vast.ai.
 
-  The entrypoint's pre-flight check aborts in <1s with a clear message if you pick an incompatible pod — swap the template's `Container Image` to the other tag and redeploy.
+  The entrypoint's pre-flight check aborts in <1s with a clear message if you land on a host with an older driver: deploy another pod.
 - **Volume**: ✅ enable to persist `/workspace` across stops.
 - **Region**: any; prefer the same region where you already have a volume if reusing it.
 
@@ -227,9 +218,7 @@ Vast.ai Console → **Templates** → **New Template**:
 
 ### 2. Rent an instance
 
-- Pick a GPU + tag combo your host driver supports:
-  - `:latest` (CUDA 13) → driver R580+ (RTX 5090, B200, and most modern hosts that advertise CUDA ≥ 13).
-  - `:cu128` (CUDA 12.8) → driver R555+ (RTX 4090, A40, A100, L40 on hosts stuck on R5xx).
+- Pick an offer whose host driver supports CUDA 13 (R580+): filter by `cuda_vers>=13.0`.
 - Use the template above.
 - Rent → wait for status to flip to "Running".
 
@@ -317,5 +306,5 @@ pkill -f "python3 main.py" ; cd /opt/ComfyUI && python3 main.py --listen 0.0.0.0
 - **Civitai returns HTML instead of a `.safetensors`**: invalid / expired token, or the model requires additional login (early access). Check `CIVITAI_TOKEN`.
 - **HF 401**: token without read permission on the gated repo. Accept the model's terms on HuggingFace first.
 - **`xformers` warning in logs**: expected (see Build section above). It does not affect generation if you use sageattention in your nodes.
-- **Out of memory / CUDA errors**: confirm the host driver matches the tag you picked — `:latest` needs R580+ (CUDA 13), `:cu128` needs R555+ (CUDA 12.8). The pre-flight check at boot prints the detected driver and aborts early on mismatches; if it didn't fire, the GPU itself may be saturated.
+- **Out of memory / CUDA errors**: confirm the host driver supports CUDA 13 (R580+). The pre-flight check at boot prints the detected driver and aborts early on mismatches; if it didn't fire, the GPU itself may be saturated.
 - **Pod boots very fast without downloading anything**: the volume probably has an old `config.json` mounted. Edit `/workspace/config.json` via the Web Terminal and restart.
