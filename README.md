@@ -9,9 +9,9 @@ Everything heavy ships in the image; what changes per workflow lives in `/worksp
 
 | Tag                                 | Base image                                            | torch          | CUDA  | Min NVIDIA driver | Paired Sage release                  | When to pick                                                                                  |
 |-------------------------------------|-------------------------------------------------------|----------------|-------|-------------------|--------------------------------------|-----------------------------------------------------------------------------------------------|
-| `tcpassos/comfyui-cloud:latest`     | `pytorch/pytorch:2.12.0-cuda13.0-cudnn9-runtime`      | 2.12.0+cu130   | 13.0  | R580+             | `sage-2.2.0-torch-2.12.0-cu130-py312` | Default for **deploy** (runtime provisioning via `CONFIG_URL`). Blackwell (RTX 5090, B200) and any pod whose host advertises CUDA ≥ 13. |
-| `tcpassos/comfyui-cloud:bake-v1`    | *(re-tagged from `latest` at release time, can lag behind it; pinned bake contract)* | 2.12.0+cu130 | 13.0  | R580+             | `sage-2.2.0-torch-2.12.0-cu130-py312` | Stable `FROM` base for **bake** (ComfyForge `--base`). Pin `v1` so a future `bake-v2` breaking change won't rebuild your bake'd image differently. |
-| `tcpassos/comfyui-cloud:cu130`      | `pytorch/pytorch:2.12.0-cuda13.0-cudnn9-runtime`      | 2.12.0+cu130   | 13.0  | R580+             | `sage-2.2.0-torch-2.12.0-cu130-py312` | Explicit CUDA 13 pin. Re-tagged from `:latest` at each release, but not guaranteed to track every `:latest` push. |
+| `tcpassos/comfyui-cloud:latest`     | `pytorch/pytorch:2.12.0-cuda13.0-cudnn9-runtime`      | 2.12.0+cu130   | 13.0  | R580+             | `sage-2.2.0-eed55af-torch-2.12.0-cu130-py312` | Default for **deploy** (runtime provisioning via `CONFIG_URL`). Blackwell (RTX 5090, B200) and any pod whose host advertises CUDA ≥ 13. |
+| `tcpassos/comfyui-cloud:bake-v1`    | *(re-tagged from `latest` at release time, can lag behind it; pinned bake contract)* | 2.12.0+cu130 | 13.0  | R580+             | `sage-2.2.0-eed55af-torch-2.12.0-cu130-py312` | Stable `FROM` base for **bake** (ComfyForge `--base`). Pin `v1` so a future `bake-v2` breaking change won't rebuild your bake'd image differently. |
+| `tcpassos/comfyui-cloud:cu130`      | `pytorch/pytorch:2.12.0-cuda13.0-cudnn9-runtime`      | 2.12.0+cu130   | 13.0  | R580+             | `sage-2.2.0-eed55af-torch-2.12.0-cu130-py312` | Explicit CUDA 13 pin. Re-tagged from `:latest` at each release, but not guaranteed to track every `:latest` push. |
 | `tcpassos/comfyui-cloud:cu128`      | `pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime`      | 2.11.0+cu128   | 12.8  | 525.60.13+        | `sage-2.2.0-torch-2.11.0-cu128-py312` | **Retired, frozen since May 2026** (ComfyUI v0.21.1, not rebuilt). Kept only so existing pins keep working; Anima models produce noise on it. On an older-driver host, deploy another pod filtered by CUDA ≥ 13.0. |
 
 All maintained tags (`latest`, `cu130`, `bake-v1`) are built from the same Dockerfile on the CUDA 13 base, with the same entrypoint, nginx setup, custom-node provisioning and pre-flight GPU check; they differ only in when they were last re-tagged (`bake-v1` pins the bake contract version). The entrypoint queries [`tcpassos/sage-wheels-linux`](https://github.com/tcpassos/sage-wheels-linux) at boot and pulls the wheel whose `torch-X-cuY-pyZ` tag matches the running container and whose SM matches the detected GPU.
@@ -153,7 +153,7 @@ RunPod Console → **Templates** → **+ New Template**:
 | `INSTALL_SAGE` | `true` (default) — install SageAttention 2.x at boot if not already present. Set to `false` to skip entirely. |
 | `SAGE_PREBUILT` | `true` (default) — before building from source, try to download a prebuilt wheel from `$SAGE_PREBUILT_REPO` matching the running torch / CUDA / Python / GPU SM. Set to `false` to force a local build. |
 | `SAGE_PREBUILT_REPO` | `tcpassos/sage-wheels-linux` (default) — GitHub `owner/name` to look up prebuilt Sage wheels from. |
-| `SAGE_PREBUILT_TAG` | empty (default) — pin one release tag of `$SAGE_PREBUILT_REPO` (e.g. to roll back after a bad release). Empty = newest release matching torch/CUDA/Python. |
+| `SAGE_PREBUILT_TAG` | empty (default) — pin one release tag of `$SAGE_PREBUILT_REPO` (e.g. to roll back after a bad release). Empty = newest release matching torch/CUDA/Python (drafts and pre-releases are skipped unless pinned here). |
 | `SAGE_SOURCE_REF` | pinned commit (default) — `thu-ml/SageAttention` ref used by the source-build fallback. |
 | `SAGE_BUILD_JOBS` | `4` (default) — `MAX_JOBS` passed to the source build when the prebuilt path is skipped/unavailable. Lower it on small instances (1 for 4–8 GB RAM, 2 for 8–16 GB). |
 | `GH_TOKEN` | optional — GitHub token used only to raise the public REST API rate limit (60 → 5000 req/h) when querying releases. Not required for public repos. |
@@ -216,7 +216,7 @@ Vast.ai Console → **Templates** → **New Template**:
 |---|---|
 | `HF_TOKEN` | your HuggingFace token (read) |
 | `CIVITAI_TOKEN` | your Civitai token |
-| `CONFIG_URL` | **optional** — same as RunPod (public URL of a `config.json`). If unset, the entrypoint seeds from the bundled example. |
+| `CONFIG_URL` | **required** — same as RunPod (public URL of a `config.json`), unless `/workspace/config.json` already exists or the image is baked. Without a config the entrypoint aborts. |
 | `PUBLIC_KEY` (or `SSH_PUBLIC_KEY`) | your SSH public key (one line) — the entrypoint writes it to `/root/.ssh/authorized_keys` and starts `sshd` |
 | `UPDATE_NODES` | `false` (default) / `true` |
 | `OPEN_BUTTON_PORT` | `8188` — makes Vast's "Open" button point to ComfyUI |
