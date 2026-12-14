@@ -207,149 +207,201 @@ UPDATE_NODES="${UPDATE_NODES:-false}" \
     /usr/local/bin/comfy-provision \
     || { err "Provisioning failed — aborting"; exit 1; }
 
-# ----- Sage Attention build (runtime, GPU-arch specific) ---------------------
+# ----- Sage Attention install (runtime, GPU-arch specific) -------------------
 # Sage 2.x must match the target GPU's compute capability
-# (Blackwell sm_120, Ada sm_89, Hopper sm_90, Ampere sm_86, ...). The base
-# image is the `-runtime` PyTorch tag (no nvcc), so building from source isn't
-# available by default.
+# (Blackwell sm_120, Hopper sm_90, Ada sm_89, Ampere sm_86/80) AND the exact
+# torch / CUDA / Python of this image. The base image is the `-runtime`
+# PyTorch tag (no nvcc), so building from source isn't available by default.
 #
 # Install order (first that works wins):
-#   1. Cached wheel at $WORKSPACE/cache/sage_wheels/ (from a previous boot).
-#   2. Prebuilt wheel from $SAGE_PREBUILT_REPO (default
-#      tcpassos/sage-wheels-linux) matching torch/cuda/python/SM of the
-#      running container. Disable with SAGE_PREBUILT=false.
-#   3. Compile from source — ONLY if nvcc is present (i.e. image was rebuilt
-#      from a -devel base). Result is cached for future boots.
-#   4. Fall back to PyPI sageattention (Sage 1.x, missing per_warp_int8_cuda).
+#   1. Prebuilt wheel from $SAGE_PREBUILT_REPO (default
+#      tcpassos/sage-wheels-linux): the newest release (by publish date) whose
+#      tag contains torch-<ver>-cu<ver>-py<ver> and ships a wheel for this SM,
+#      or exactly $SAGE_PREBUILT_TAG when set. Cached per release tag under
+#      $WORKSPACE/cache/sage_wheels/<tag>/, so a new release or a torch bump
+#      never reuses a wheel built for something else.
+#   2. The newest cached prebuilt wheel for this torch/cuda/py combo and SM
+#      (or for $SAGE_PREBUILT_TAG), e.g. when GitHub can't be reached.
+#   3. Compile from source — ONLY if nvcc is present (image rebuilt from a
+#      -devel base). Pinned to $SAGE_SOURCE_REF; cached per commit and combo.
+#   4. Fall back to PyPI sageattention (Sage 1.x, Triton only).
+# GPUs Sage 2.x has no kernels for (Turing sm_75, sm_100, ...) go straight to 4.
+# The wheel in use is recorded in $SAGE_MARKER, so a restart of the same
+# container skips the reinstall unless the chosen wheel changed.
+SAGE_SOURCE_REF="${SAGE_SOURCE_REF:-eed55afe8c3213a2e32a7d6aec150fd79d6e49f5}"
+SAGE_MARKER="/usr/local/share/sage-wheel-installed"
 if [[ "${INSTALL_SAGE:-true}" == "true" ]]; then
-    # Sage 2.x exposes per_warp_int8_cuda (KJNodes LTX2 patch uses it).
-    # The PyPI 1.0.6 fallback does NOT export it, so this check distinguishes.
-    if python3 -c "from sageattention import per_warp_int8_cuda" 2>/dev/null; then
-        ok "Sage 2.x already installed"
-    else
-        ARCH=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d ' ')
-        if [[ -z "$ARCH" ]]; then
-            warn "nvidia-smi did not return a compute capability — skipping Sage build"
+    ARCH=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d ' ')
+    TORCH_VER=$(python3 -c 'import torch; print(torch.__version__.split("+")[0])' 2>/dev/null || true)
+    CUDA_RAW=$(python3 -c 'import torch; print((torch.version.cuda or "").replace(".",""))' 2>/dev/null || true)
+    PY_DIGITS=$(python3 -c 'import sys; print(f"{sys.version_info.major}{sys.version_info.minor}")' 2>/dev/null || true)
+    SM="${ARCH//./}"
+    if [[ -z "$ARCH" ]]; then
+        warn "nvidia-smi did not return a compute capability — skipping Sage install"
+    elif [[ -z "$TORCH_VER" || -z "$CUDA_RAW" || -z "$PY_DIGITS" ]]; then
+        warn "Could not detect torch/cuda/py — skipping Sage install"
+    elif [[ ! "$SM" =~ ^(80|86|89|90|120|121)$ ]]; then
+        warn "SageAttention 2.x has no kernels for sm_${SM} — installing PyPI sageattention (Sage 1.x, Triton only)"
+        if python3 -c "import sageattention" 2>/dev/null; then
+            ok "sageattention already installed"
         else
-            SM="${ARCH//./}"
-            CACHE_DIR="${WORKSPACE}/cache/sage_wheels"
-            mkdir -p "$CACHE_DIR"
-            # The PEP 427 build tag in the wheel filename already encodes the SM
-            # (sageattention-<ver>-<SM>-cp<py>-cp<py>-linux_x86_64.whl).
-            CACHED=$(ls "${CACHE_DIR}"/sageattention-*-${SM}-cp${PY_DIGITS:-*}-cp${PY_DIGITS:-*}-*.whl 2>/dev/null | head -1)
-            if [[ -n "$CACHED" && -f "$CACHED" ]]; then
-                log "Installing cached Sage wheel for sm_${SM}: $(basename "$CACHED")"
-                pip install --no-deps --force-reinstall "$CACHED" \
-                    && ok "Sage installed from cache" \
-                    || warn "Cached wheel install failed"
+            pip install sageattention || warn "PyPI sageattention install failed"
+        fi
+    else
+        TAG_SUFFIX="torch-${TORCH_VER}-cu${CUDA_RAW}-py${PY_DIGITS}"
+        CACHE_ROOT="${WORKSPACE}/cache/sage_wheels"
+        WHEEL_GLOB="sageattention-*-${SM}-cp${PY_DIGITS}-cp${PY_DIGITS}-*.whl"
+        SAGE_PREBUILT_REPO="${SAGE_PREBUILT_REPO:-tcpassos/sage-wheels-linux}"
+        SAGE_PREBUILT_TAG="${SAGE_PREBUILT_TAG:-}"
+        mkdir -p "$CACHE_ROOT"
+        INSTALLED=false
+
+        # Installs the Sage wheel $1 (origin $2), unless this container
+        # already has exactly that wheel installed and importable.
+        sage_install() {
+            if [[ "$(cat "$SAGE_MARKER" 2>/dev/null)" == "$1" ]] \
+                && python3 -c "import sageattention._fused; from sageattention.core import per_warp_int8_cuda" 2>/dev/null; then
+                ok "Sage 2.x already installed: $(basename "$1")"
+                INSTALLED=true
+                return 0
+            fi
+            if pip install --no-deps --force-reinstall "$1"; then
+                ok "Sage installed from $2: $(basename "$1")"
+                echo "$1" > "$SAGE_MARKER" 2>/dev/null || true
+                INSTALLED=true
+                return 0
+            fi
+            warn "Sage wheel install failed: $(basename "$1")"
+            return 1
+        }
+
+        # ---------- 1. Prebuilt release -------------------------------------
+        if [[ "${SAGE_PREBUILT:-true}" == "true" ]]; then
+            if [[ -n "$SAGE_PREBUILT_TAG" ]]; then
+                log "Looking for prebuilt Sage wheel: ${SAGE_PREBUILT_REPO}@${SAGE_PREBUILT_TAG}, sm_${SM}"
+                [[ "$SAGE_PREBUILT_TAG" == *"$TAG_SUFFIX"* ]] || \
+                    warn "SAGE_PREBUILT_TAG does not mention ${TAG_SUFFIX} — the wheel may not match this torch/CUDA"
             else
-                # ---------- Try a prebuilt wheel from GitHub releases --------
-                # Repo layout: each release tag encodes the runtime that the
-                # wheels target, e.g.
-                #   sage-2.2.0-torch-2.12.0-cu130-py312
-                # and the assets are
-                #   sageattention-<ver>-<SM>-cp<py>-cp<py>-linux_x86_64.whl
-                # We pick the newest release whose tag matches the current
-                # torch/cuda/python combo and that ships a wheel for this SM.
-                SAGE_PREBUILT_REPO="${SAGE_PREBUILT_REPO:-tcpassos/sage-wheels-linux}"
-                INSTALLED_FROM_PREBUILT=false
-                if [[ "${SAGE_PREBUILT:-true}" == "true" ]]; then
-                    TORCH_VER=$(python3 -c 'import torch; print(torch.__version__.split("+")[0])' 2>/dev/null || true)
-                    CUDA_RAW=$(python3 -c 'import torch; print((torch.version.cuda or "").replace(".",""))' 2>/dev/null || true)
-                    PY_DIGITS=$(python3 -c 'import sys; print(f"{sys.version_info.major}{sys.version_info.minor}")' 2>/dev/null || true)
-                    if [[ -n "$TORCH_VER" && -n "$CUDA_RAW" && -n "$PY_DIGITS" ]]; then
-                        TAG_SUFFIX="torch-${TORCH_VER}-cu${CUDA_RAW}-py${PY_DIGITS}"
-                        log "Looking for prebuilt Sage wheel: ${SAGE_PREBUILT_REPO} matching ${TAG_SUFFIX}, sm_${SM}"
-                        # Plain GitHub REST works unauthenticated for public repos.
-                        # GH_TOKEN raises the rate limit (60 → 5000/h) when set.
-                        api_headers=(-H "Accept: application/vnd.github+json")
-                        [[ -n "${GH_TOKEN:-}" ]] && api_headers+=(-H "Authorization: Bearer $GH_TOKEN")
-                        releases_json=$(curl -fsSL "${api_headers[@]}" \
-                            "https://api.github.com/repos/${SAGE_PREBUILT_REPO}/releases?per_page=50" 2>/dev/null || echo "")
-                        if [[ -n "$releases_json" ]]; then
-                            # Walk releases newest-first, pick first asset whose
-                            # name matches sageattention-*-${SM}-cp${PY_DIGITS}-*.whl
-                            # inside a release tagged with $TAG_SUFFIX.
-                            asset_url=$(echo "$releases_json" | jq -r --arg suf "$TAG_SUFFIX" \
-                                --arg sm  "$SM" --arg py "$PY_DIGITS" '
-                                map(select(.tag_name | contains($suf)))
-                                | .[].assets[]?
-                                | select(.name | test("sageattention-[^-]+-\($sm)-cp\($py)-"))
-                                | .browser_download_url' 2>/dev/null | head -1)
-                            asset_name=$(echo "$releases_json" | jq -r --arg suf "$TAG_SUFFIX" \
-                                --arg sm  "$SM" --arg py "$PY_DIGITS" '
-                                map(select(.tag_name | contains($suf)))
-                                | .[].assets[]?
-                                | select(.name | test("sageattention-[^-]+-\($sm)-cp\($py)-"))
-                                | .name' 2>/dev/null | head -1)
-                            if [[ -n "$asset_url" && -n "$asset_name" ]]; then
-                                log "Found prebuilt: $asset_name → downloading"
-                                DL_PATH="${CACHE_DIR}/${asset_name}"
-                                if curl -fsSL --retry 3 --retry-delay 5 \
-                                        "${api_headers[@]}" \
-                                        -o "$DL_PATH" "$asset_url"; then
-                                    if pip install --no-deps --force-reinstall "$DL_PATH"; then
-                                        ok "Sage installed from prebuilt release"
-                                        INSTALLED_FROM_PREBUILT=true
-                                    else
-                                        warn "Prebuilt wheel install failed — will fall back to build"
-                                        rm -f "$DL_PATH"
-                                    fi
-                                else
-                                    warn "Prebuilt wheel download failed — will fall back to build"
-                                fi
-                            else
-                                log "No prebuilt wheel for ${TAG_SUFFIX} / sm_${SM} — falling back to build"
-                            fi
-                        else
-                            warn "Could not query ${SAGE_PREBUILT_REPO} releases — falling back to build"
-                        fi
+                log "Looking for prebuilt Sage wheel: ${SAGE_PREBUILT_REPO} matching ${TAG_SUFFIX}, sm_${SM}"
+            fi
+            # Plain GitHub REST works unauthenticated for public repos.
+            # GH_TOKEN raises the rate limit (60 → 5000/h) when set.
+            api_headers=(-H "Accept: application/vnd.github+json")
+            [[ -n "${GH_TOKEN:-}" ]] && api_headers+=(-H "Authorization: Bearer $GH_TOKEN")
+            releases_json=$(curl -fsSL --connect-timeout 10 --max-time 30 "${api_headers[@]}" \
+                "https://api.github.com/repos/${SAGE_PREBUILT_REPO}/releases?per_page=100" 2>/dev/null || true)
+            if echo "$releases_json" | jq -e 'type == "array"' >/dev/null 2>&1; then
+                # One line "<tag>\t<asset name>\t<url>": newest published
+                # release first; drafts and pre-releases are skipped unless
+                # pinned by tag.
+                match=$(echo "$releases_json" | jq -r \
+                    --arg suf "$TAG_SUFFIX" --arg pin "$SAGE_PREBUILT_TAG" \
+                    --arg sm "$SM" --arg py "$PY_DIGITS" '
+                    map(select(if $pin != "" then .tag_name == $pin
+                               else ((.tag_name | contains($suf)) and (.draft | not) and (.prerelease | not)) end))
+                    | sort_by(.published_at // "") | reverse
+                    | [ .[] | .tag_name as $t | .assets[]?
+                        | select(.name | test("^sageattention-[^-]+-\($sm)-cp\($py)-cp\($py)-.*\\.whl$"))
+                        | [$t, .name, .browser_download_url] | @tsv ]
+                    | first // empty' 2>/dev/null || true)
+                if [[ -n "$match" ]]; then
+                    IFS=$'\t' read -r rel_tag asset_name asset_url <<< "$match"
+                    if [[ "$rel_tag" == */* || "$rel_tag" == *..* || "$asset_name" == */* ]]; then
+                        warn "Refusing odd release/asset name: ${rel_tag}/${asset_name}"
                     else
-                        warn "Could not detect torch/cuda/py — falling back to build"
+                        DL_DIR="${CACHE_ROOT}/${rel_tag}"
+                        DL_PATH="${DL_DIR}/${asset_name}"
+                        mkdir -p "$DL_DIR"
+                        if [[ -f "$DL_PATH" ]]; then
+                            log "Using cached ${rel_tag}/${asset_name}"
+                            sage_install "$DL_PATH" "cache (${rel_tag})" || rm -f "$DL_PATH"
+                        else
+                            log "Found prebuilt ${rel_tag}/${asset_name} → downloading"
+                            if curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 10 --max-time 600 \
+                                    -o "${DL_PATH}.part" "$asset_url"; then
+                                mv "${DL_PATH}.part" "$DL_PATH"
+                                sage_install "$DL_PATH" "release ${rel_tag}" || rm -f "$DL_PATH"
+                            else
+                                rm -f "${DL_PATH}.part"
+                                warn "Prebuilt wheel download failed"
+                            fi
+                        fi
                     fi
+                else
+                    log "No prebuilt wheel for ${SAGE_PREBUILT_TAG:-$TAG_SUFFIX} / sm_${SM}"
                 fi
-                # ---------- Build from source (fallback) ---------------------
-                if [[ "$INSTALLED_FROM_PREBUILT" != "true" ]]; then
-                    if ! command -v nvcc >/dev/null 2>&1; then
-                        warn "nvcc not found in this image (runtime base) — cannot build Sage from source"
-                        warn "No prebuilt wheel matched torch=${TORCH_VER:-?} cuda=cu${CUDA_RAW:-?} py=${PY_DIGITS:-?} sm_${SM}."
-                        warn "Options: (a) add a release at ${SAGE_PREBUILT_REPO} that ships this combo,"
-                        warn "         (b) rebuild this image FROM a -devel base (pytorch/pytorch:*-devel)."
-                        warn "Falling back to PyPI sageattention (Sage 1.x — lacks per_warp_int8_cuda)"
-                        ${PIP_INSTALL[@]} sageattention || warn "PyPI fallback also failed"
-                    else
-                        log "Building Sage 2.x for sm_${SM} (compute cap $ARCH) — ~5 min, ~6 GB RAM"
-                        pip uninstall -y sageattention 2>/dev/null || true
-                        BUILD_TMP=$(mktemp -d)
-                        if TORCH_CUDA_ARCH_LIST="$ARCH" \
-                           MAX_JOBS="${SAGE_BUILD_JOBS:-4}" \
-                           pip wheel --no-build-isolation --no-deps \
-                               -w "$BUILD_TMP" \
-                               git+https://github.com/thu-ml/SageAttention.git; then
-                            BUILT=$(ls "$BUILD_TMP"/sageattention-*.whl 2>/dev/null | head -1)
-                            if [[ -n "$BUILT" ]]; then
-                                # Inject the SM as PEP 427 build tag so multiple
-                                # GPU archs can coexist in the cache without
-                                # clobbering each other. setup.py emits a plain
-                                # sageattention-<ver>-cp<py>-cp<py>-<plat>.whl
-                                # without a build tag; we splice -${SM}- in.
-                                BASE=$(basename "$BUILT")
-                                TAGGED="${BASE/-cp/-${SM}-cp}"
-                                cp "$BUILT" "${CACHE_DIR}/${TAGGED}"
-                                pip install --no-deps "${CACHE_DIR}/${TAGGED}" \
-                                    && ok "Sage 2.x compiled, cached and installed for sm_${SM}"
-                            else
-                                warn "Build succeeded but no wheel found in $BUILD_TMP"
-                            fi
-                        else
-                            warn "Sage 2.x build failed — falling back to PyPI sageattention"
-                            pip install sageattention || warn "PyPI fallback also failed"
-                        fi
-                        rm -rf "$BUILD_TMP"
-                    fi
+            else
+                warn "Could not query ${SAGE_PREBUILT_REPO} releases"
+            fi
+
+            # ---------- 2. Cached prebuilt wheel ----------------------------
+            if [[ "$INSTALLED" != "true" ]]; then
+                shopt -s nullglob
+                if [[ -n "$SAGE_PREBUILT_TAG" ]]; then
+                    CANDIDATES=("${CACHE_ROOT}/${SAGE_PREBUILT_TAG}"/$WHEEL_GLOB)
+                else
+                    CANDIDATES=("${CACHE_ROOT}"/sage-*"${TAG_SUFFIX}"*/$WHEEL_GLOB)
+                fi
+                shopt -u nullglob
+                CACHED=""
+                (( ${#CANDIDATES[@]} )) && CACHED=$(ls -t "${CANDIDATES[@]}" 2>/dev/null | head -1 || true)
+                if [[ -n "$CACHED" ]]; then
+                    log "Using cached Sage wheel: ${CACHED#"$CACHE_ROOT"/}"
+                    sage_install "$CACHED" "cache" || true
                 fi
             fi
         fi
+
+        # ---------- 3. Build from source (needs nvcc) -----------------------
+        if [[ "$INSTALLED" != "true" ]]; then
+            if ! command -v nvcc >/dev/null 2>&1; then
+                warn "nvcc not found in this image (runtime base) — cannot build Sage from source"
+                warn "No usable prebuilt wheel for ${TAG_SUFFIX} sm_${SM}."
+                warn "Options: (a) add a release at ${SAGE_PREBUILT_REPO} that ships this combo,"
+                warn "         (b) rebuild this image FROM a -devel base (pytorch/pytorch:*-devel)."
+                warn "Falling back to PyPI sageattention (Sage 1.x, Triton only)"
+                pip install sageattention || warn "PyPI fallback also failed"
+            else
+                LOCAL_DIR="${CACHE_ROOT}/local-${SAGE_SOURCE_REF:0:12}-${TAG_SUFFIX}"
+                CACHED=$(ls -t "$LOCAL_DIR"/$WHEEL_GLOB 2>/dev/null | head -1 || true)
+                if [[ -n "$CACHED" ]] && sage_install "$CACHED" "local build cache"; then
+                    :
+                else
+                    log "Building Sage 2.x @ ${SAGE_SOURCE_REF:0:12} for sm_${SM} (compute cap $ARCH) — ~5 min, ~6 GB RAM"
+                    pip uninstall -y sageattention 2>/dev/null || true
+                    rm -f "$SAGE_MARKER"
+                    BUILD_TMP=$(mktemp -d)
+                    BUILT=""
+                    if git clone -q https://github.com/thu-ml/SageAttention.git "$BUILD_TMP/src" \
+                        && git -C "$BUILD_TMP/src" -c advice.detachedHead=false checkout -q "$SAGE_SOURCE_REF"; then
+                        # PyTorch 2.13+ headers need C++20; Sage 2.x hardcodes c++17.
+                        if python3 -c "import sys, torch; v = tuple(int(x) for x in torch.__version__.split('+')[0].split('.')[:2]); sys.exit(0 if v >= (2, 13) else 1)"; then
+                            sed -i 's/-std=c++17/-std=c++20/g' "$BUILD_TMP/src/setup.py"
+                        fi
+                        if TORCH_CUDA_ARCH_LIST="$ARCH" \
+                           MAX_JOBS="${SAGE_BUILD_JOBS:-4}" \
+                           pip wheel --no-build-isolation --no-deps \
+                               -w "$BUILD_TMP/wheel" "$BUILD_TMP/src"; then
+                            BUILT=$(ls "$BUILD_TMP"/wheel/sageattention-*.whl 2>/dev/null | head -1 || true)
+                        fi
+                    fi
+                    if [[ -n "$BUILT" ]]; then
+                        # Inject the SM as PEP 427 build tag, like the
+                        # prebuilt release assets
+                        # (sageattention-<ver>-<SM>-cp<py>-cp<py>-<plat>.whl).
+                        BASE=$(basename "$BUILT")
+                        mkdir -p "$LOCAL_DIR"
+                        cp "$BUILT" "${LOCAL_DIR}/${BASE/-cp/-${SM}-cp}"
+                        sage_install "${LOCAL_DIR}/${BASE/-cp/-${SM}-cp}" "local build" || true
+                    else
+                        warn "Sage 2.x build failed — falling back to PyPI sageattention"
+                        pip install sageattention || warn "PyPI fallback also failed"
+                    fi
+                    rm -rf "$BUILD_TMP"
+                fi
+            fi
+        fi
+        unset -f sage_install
     fi
 fi
 
