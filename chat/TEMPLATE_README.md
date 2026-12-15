@@ -51,7 +51,8 @@ Image: `tcpassos/comfyui-cloud-chat:0.12.0`, built on `tcpassos/comfyui-cloud`.
 | Not supported | V100, RTX 20xx, T4 |
 
 Needs CUDA 13.0 or newer on the host. Measured on an A40: ~20 GB of VRAM for the LLM
-with a 64k context, up to ~5 GB for ComfyUI, ~29 tokens/s.
+with a 64k context, up to ~5 GB for ComfyUI with the image models and 17-24 GB with the
+video models (Wan 2.2, LTX 2.5), ~29 tokens/s. Both fit a 48 GB card together.
 
 ## Ports
 
@@ -183,9 +184,11 @@ get them:
 Wan 2.2 takes about 40 GB. The template's 60 GB volume **cannot hold** Anima, the chat's
 model and Wan 2.2 together: for video, create the pod with a 110 GB volume.
 
-There is also **LTX 2.5**, experimental: video with sound from an image, 40 GB more.
-Its Hugging Face repository is gated: `HF_TOKEN` must belong to an account that accepted
-Lightricks' terms.
+There is also **LTX 2.5**: video with sound (speech, music, effects) from an image or
+from a prompt, up to 10 seconds a clip, also as a loop, between two images or continued.
+It takes about 40 GB too, so it also needs the 110 GB volume; Wan 2.2 and LTX 2.5
+together need about 150 GB. Its Hugging Face repository is gated: `HF_TOKEN` must belong
+to an account that accepted Lightricks' terms.
 
 ### Custom nodes
 
