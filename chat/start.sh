@@ -191,6 +191,14 @@ if ! arthouse-install-apps arthouse >> "$LOGS/install.log" 2>&1; then
 fi
 ARTHOUSE_HOME="$APPS/arthouse"
 export ARTHOUSE_SKILL="$ARTHOUSE_HOME/skills/generate-image/SKILL.md"
+# An arthouse that reads pictures attached in the chat (arthouse.attachments) takes the
+# user's Open WebUI session on its connection and its own token beside it; an older one
+# only knows its token as the bearer, so the connection stays as it was for it.
+if [[ -f "$ARTHOUSE_HOME/src/arthouse/attachments.py" ]]; then
+    export ARTHOUSE_SHARES_ATTACHMENTS=1
+else
+    export ARTHOUSE_SHARES_ATTACHMENTS=
+fi
 
 # Nothing here names the image model: arthouse uses the one whose files ComfyUI has,
 # and those come from the config the base entrypoint resolves. A file that config marks
@@ -204,6 +212,7 @@ keep_running arthouse env \
     ARTHOUSE_COMFYUI_MODELS_DIR="$MODELS" ARTHOUSE_COMFYUI_OUTPUT_DIR="$WORKSPACE/output" \
     ARTHOUSE_COMFYUI_RESTART=comfy-restart \
     ARTHOUSE_COMFYUI_CONFIG="$WORKSPACE/config.json" \
+    ARTHOUSE_OPENWEBUI_URL=http://127.0.0.1:3000 \
     "$ARTHOUSE_HOME/.venv/bin/python" -m arthouse.server
 
 # The Civitai search server comes with arthouse (vendor/): the official one, limited to
