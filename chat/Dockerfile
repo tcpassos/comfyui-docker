@@ -85,6 +85,25 @@ RUN /opt/open-webui/bin/python /tmp/open-webui-progress.py \
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 RUN node --version
 
+# MCP App pages (the mask painter, the timeline) call their own page-only tools
+# (`visibility: ["app"]`) on every click; Open WebUI asks "Tool call" for each one.
+# Skip that dialog for those tools only: tools the model can call still ask, and
+# downloads and messages from a page still ask. Fails the build if this Open WebUI
+# version no longer matches. The checks after it confirm both edits are in and that
+# the patched frontend chunk still parses (as a module: plain --check skips ESM).
+COPY patches/open-webui-app-tools.py /tmp/open-webui-app-tools.py
+RUN /opt/open-webui/bin/python /tmp/open-webui-app-tools.py \
+        /opt/open-webui/lib/python3.12/site-packages/open_webui \
+    && /opt/open-webui/bin/python -m py_compile \
+        /opt/open-webui/lib/python3.12/site-packages/open_webui/routers/tools.py \
+    && grep -q "'app_tools': sorted(" \
+        /opt/open-webui/lib/python3.12/site-packages/open_webui/routers/tools.py \
+    && chunk=$(grep -l '.app_tools||\[\]).includes(' \
+        /opt/open-webui/lib/python3.12/site-packages/open_webui/frontend/_app/immutable/chunks/*.js) \
+    && [ -n "$chunk" ] \
+    && node --check --input-type=module < "$chunk" \
+    && rm /tmp/open-webui-app-tools.py
+
 COPY fetch-model.py /usr/local/bin/arthouse-fetch-model
 COPY provision-webui.py /usr/local/bin/arthouse-provision-webui
 COPY start.sh /usr/local/bin/arthouse-stack-start
