@@ -75,10 +75,12 @@ OLD_ADMIN_EMAIL = "admin@easel.local"
 CHAT_RULES = """
 
 ## Rules for this chat
-- After a render, show the image with `![](image_url)`, using the image_url field that
-  render returns.
-- After a video, show its contact sheet with `![](sheet_url)` and give the video as a
-  link, `[Watch the video](video_url)`, using the fields the result returns.
+- When a result's `next` says to call `play_video`, `compare_images` or `show_images`,
+  call it once. An image or video that one of them puts on screen is not also put in
+  the reply; when it says there is no page or player, do what its `next` says.
+- Otherwise, after a render, show the image with `![](image_url)`, using the image_url
+  field that render returns; after a video, show its contact sheet with
+  `![](sheet_url)` and give the video as a link, `[Watch the video](video_url)`.
 """
 
 
