@@ -12,7 +12,7 @@ browser ── :8080 ──  chat (Open WebUI, with login) ──> LLM ──> C
                                                         └──> Civitai search (read only)
 ```
 
-Image: `tcpassos/comfyui-cloud-chat:0.12.0`, built on `tcpassos/comfyui-cloud`.
+Image: `tcpassos/comfyui-cloud-chat:0.14.0`, built on `tcpassos/comfyui-cloud`.
 
 ## How to use
 
@@ -33,9 +33,12 @@ Image: `tcpassos/comfyui-cloud-chat:0.12.0`, built on `tcpassos/comfyui-cloud`.
   The chat shows a gallery and installs only what you pick.
 - Something like an image on Civitai, by pasting its link.
 - Installing a LoRA from a link (a `.safetensors` on Hugging Face or Civitai).
-- Changing a finished image: redo just one area (the chat shows the image with a brush
-  for you to paint where to change), redo the details while keeping the composition, or
-  raise the resolution.
+- Changing a finished image: redo a named part ("make her eyes blue": the chat finds the
+  eyes by itself), redo an area you paint with a brush, redo the details while keeping
+  the composition, or raise the resolution.
+- Working from your own picture: attach it to your message.
+- Variations side by side, a gallery of the results, or a numbered sheet of a series of
+  images of the same character.
 - A new image that follows an earlier one: the pose, the depth of the scene or, with
   Anima, the line art ("same pose, another character").
 - Drawing a sketch in the chat itself for the image to follow (Anima).
@@ -173,8 +176,11 @@ can be continued), a **loop** that ends where it starts, and a **transition from
 image to another**, at 480 (quicker) or 720 (more detail). It edits video too: trim,
 join, make smoother and upscale. A finished video plays in the chat, in a player with
 frame by frame and slow motion, and the line under the reply shows how far each
-generation has got. These models do not come with the template. There are two ways to
-get them:
+generation has got. Before a clip the chat asks the quality and the pace: fast, or a
+natural pace that takes about 3 times as long to make. A **timeline** in the chat (Wan
+2.2) lays out a scene block by block (clips, images with a prompt, your own videos) and
+joins it into one video. These models do not come with the template. There are two ways
+to get them:
 
 - **Through comfyforge**, also ticking `wan22` and `video` in the steps above.
 - **By asking in the chat.** It says what it will download and how big it is, checks the
