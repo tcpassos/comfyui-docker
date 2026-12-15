@@ -3,7 +3,8 @@
 
 - creates the admin account (WEBUI_ADMIN_EMAIL / WEBUI_ADMIN_PASSWORD, or a generated
   password saved to $OWUI_DATA/admin-credentials.txt) and then closes sign-up;
-- registers arthouse and mcp-danbooru as MCP tool servers, with their bearer tokens;
+- registers arthouse and mcp-danbooru as MCP tool servers, with their tokens (and, for
+  an arthouse that reads chat attachments, the user's session and the chat's ids);
 - registers the integrations that come with arthouse (its skills/<id>/ folders that hold
   an integration.json): a remote MCP server limited to a list of tools, plus a skill
   that tells the LLM how to use it;
@@ -33,6 +34,8 @@ BASE = os.environ.get("OWUI_INTERNAL_URL", "http://127.0.0.1:3000")
 DATA = os.environ.get("OWUI_DATA", "/workspace/open-webui")
 ARTHOUSE_MCP = os.environ.get("ARTHOUSE_MCP_URL", "http://127.0.0.1:8765/mcp")
 ARTHOUSE_TOKEN = os.environ["ARTHOUSE_HTTP_TOKEN"]
+#: Set by start.sh when the installed arthouse reads pictures attached in the chat.
+SHARES_ATTACHMENTS = os.environ.get("ARTHOUSE_SHARES_ATTACHMENTS", "") == "1"
 DANBOORU_MCP = os.environ.get("DANBOORU_MCP_URL", "http://127.0.0.1:8766/mcp")
 # Integration servers the plugin starts as a process: the stack runs the same one
 # (start.sh) and the chat reaches it here.
@@ -239,6 +242,28 @@ def server_id(connection: dict) -> str:
     return str((connection.get("info") or {}).get("id") or "")
 
 
+def arthouse_auth() -> dict:
+    """How Open WebUI signs in to arthouse.
+
+    An arthouse that reads pictures attached in the chat gets the user's own session as
+    `Authorization` (it reads that chat and its files from Open WebUI with it, so it sees
+    only what the user can see), its token in `X-Arthouse-Token`, and the ids of the
+    conversation, which Open WebUI fills in on each request. The language model neither
+    writes nor sees them. An older arthouse gets its token as the bearer, as before.
+
+    Open WebUI 0.14.0 runs a chat with no session behind it (its timers and some
+    automations) without a token, and a "session" connection then fails: arthouse is
+    not offered in those runs. The chat image uses neither.
+    """
+    if not SHARES_ATTACHMENTS:
+        return {"auth_type": "bearer", "key": ARTHOUSE_TOKEN}
+    return {"auth_type": "session", "key": "", "headers": {
+        "X-Arthouse-Token": ARTHOUSE_TOKEN,
+        "X-Arthouse-Chat-Id": "{{CHAT_ID}}",
+        "X-Arthouse-User-Message-Id": "{{USER_MESSAGE_ID}}",
+    }}
+
+
 def register_servers(token: str, integrations: list[dict], state: dict) -> None:
     """arthouse, danbooru and the integrations, next to the servers the user added.
 
@@ -254,7 +279,7 @@ def register_servers(token: str, integrations: list[dict], state: dict) -> None:
     gone = (set(state.get("servers", [])) | {OLD_NAME}) - ours
     servers = [{
         "url": ARTHOUSE_MCP, "path": "", "type": "mcp",
-        "auth_type": "bearer", "key": ARTHOUSE_TOKEN,
+        **arthouse_auth(),
         "config": {"enable": True},
         "info": {"id": "arthouse", "name": "arthouse"},
     }]
