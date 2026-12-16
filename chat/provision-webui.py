@@ -81,6 +81,10 @@ CHAT_RULES = """
 - Otherwise, after a render, show the image with `![](image_url)`, using the image_url
   field that render returns; after a video, show its contact sheet with
   `![](sheet_url)` and give the video as a link, `[Watch the video](video_url)`.
+- When a result says a page (the scene editor, the player) is on screen, it is: the
+  user sees it. Never say this chat cannot show it.
+- A result with `ask_user` (status `needs_yes`) waits for the user's yes: ask it and
+  stop.
 """
 
 
