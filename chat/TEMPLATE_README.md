@@ -12,7 +12,7 @@ browser ── :8080 ──  chat (Open WebUI, with login) ──> LLM ──> C
                                                         └──> Civitai search (read only)
 ```
 
-Image: `tcpassos/comfyui-cloud-chat:0.15.0`, built on `tcpassos/comfyui-cloud`.
+Image: `tcpassos/comfyui-cloud-chat:0.16.0`, built on `tcpassos/comfyui-cloud`.
 
 ## How to use
 
