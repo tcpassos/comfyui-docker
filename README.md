@@ -145,7 +145,7 @@ RunPod Console → **Templates** → **+ New Template**:
 
 | Name | Value |
 |---|---|
-| `HF_TOKEN` | your HuggingFace token (read) |
+| `HF_TOKEN` | your HuggingFace token (read). For a gated repository, such as [LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5), its account must first accept the terms on the repository's page |
 | `CIVITAI_TOKEN` | your Civitai token |
 | `CONFIG_URL` | **required** unless `/workspace/config.json` already exists in the volume or the image was built with [ComfyForge](https://comfyforge.app) (which bakes `/opt/baked-config.json`). Public URL (Gist / raw GitHub) of a `config.json`. The entrypoint aborts with a clear error if no config can be found. |
 | `UPDATE_NODES` | `false` (default) — does not update existing custom nodes on boot, keeping deploys reproducible. `true` runs `git pull --ff-only` on every node without a pinned `ref`. |
@@ -222,7 +222,7 @@ Vast.ai Console → **Templates** → **New Template**:
 
 | Name | Value |
 |---|---|
-| `HF_TOKEN` | your HuggingFace token (read) |
+| `HF_TOKEN` | your HuggingFace token (read). For a gated repository, such as [LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5), its account must first accept the terms on the repository's page |
 | `CIVITAI_TOKEN` | your Civitai token |
 | `CONFIG_URL` | **required** — same as RunPod (public URL of a `config.json`), unless `/workspace/config.json` already exists or the image is baked. Without a config the entrypoint aborts. |
 | `PUBLIC_KEY` (or `SSH_PUBLIC_KEY`) | your SSH public key (one line) — the entrypoint writes it to `/root/.ssh/authorized_keys` and starts `sshd` |
@@ -332,7 +332,7 @@ comfy-restart
 - **Broken DNS** (rare on RunPod): the entrypoint already forces 8.8.8.8 / 1.1.1.1 if it detects resolution failure.
 - **Model not skipped even though it's already downloaded**: make sure the `filename` in the JSON matches exactly the file in `/workspace/models/<category>/`.
 - **Civitai returns HTML instead of a `.safetensors`**: invalid / expired token, or the model requires additional login (early access). Check `CIVITAI_TOKEN`.
-- **HF 401**: token without read permission on the gated repo. Accept the model's terms on HuggingFace first.
+- **HF 401 / 403, or "is gated" in the log**: the repository asks each account to accept its terms. Open its page (the log names it) signed in with the account of `HF_TOKEN`, accept, and restart the pod. A fine-grained token also needs read access to public gated repositories.
 - **`xformers` warning in logs**: expected (see Build section above). It does not affect generation if you use sageattention in your nodes.
 - **Out of memory / CUDA errors**: confirm the host driver supports CUDA 13 (R580+). The pre-flight check at boot prints the detected driver and aborts early on mismatches; if it didn't fire, the GPU itself may be saturated.
 - **Pod boots very fast without downloading anything**: the volume probably has an old `config.json` mounted. Edit `/workspace/config.json` via the Web Terminal and restart.

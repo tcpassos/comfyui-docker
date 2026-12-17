@@ -216,6 +216,21 @@ download_model() {
         fi
     fi
 
+    # A gated repository (terms to accept per account) refuses every tool the same
+    # way: say why once, instead of three tools failing with the cause in their logs.
+    if [[ "$url" =~ ^https://huggingface\.co/(datasets/)?([^/]+/[^/]+)/resolve/ ]]; then
+        local gate_repo="${BASH_REMATCH[1]}${BASH_REMATCH[2]}" gate
+        local probe=(curl -sS -o /dev/null -D - -r 0-0 --connect-timeout 10 --max-time 15)
+        [[ -n "$auth_header" ]] && probe+=(-H "$auth_header")
+        gate=$("${probe[@]}" "$url" 2>/dev/null | tr -d '\r' \
+               | awk -F': *' 'tolower($1)=="x-error-code" {print $2; exit}')
+        if [[ "$gate" == "GatedRepo" ]]; then
+            err "$fname not downloaded: https://huggingface.co/$gate_repo is gated."
+            GATED_REPOS["$gate_repo"]=1
+            return 1
+        fi
+    fi
+
     # HuggingFace URLs: try huggingface_hub + hf-xet first.
     # Falls through to aria2c/curl on any failure.
     if [[ "$url" =~ ^https://huggingface\.co/(datasets/)?([^/]+/[^/]+)/resolve/([^/?#]+)/([^?#]+) ]]; then
@@ -261,6 +276,7 @@ download_model() {
 }
 
 # ----- Process config.json ---------------------------------------------------
+declare -A GATED_REPOS=()
 log "Provisioning from $CONFIG → $TARGET"
 rm -rf "$TARGET/.provision-tmp"   # left by a download cut off with the pod
 
@@ -327,4 +343,11 @@ if (( NUM_WF > 0 )); then
     done
 fi
 
-ok "Provisioning complete."
+if (( ${#GATED_REPOS[@]} > 0 )); then
+    for repo in "${!GATED_REPOS[@]}"; do
+        err "Files from https://huggingface.co/$repo were not downloaded: open that page signed in with the Hugging Face account of HF_TOKEN and accept its terms (set HF_TOKEN if it is empty; a fine-grained token also needs read access to public gated repositories), then restart the pod (or build the image again)."
+    done
+    warn "Provisioning finished without the files above."
+else
+    ok "Provisioning complete."
+fi

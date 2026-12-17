@@ -53,7 +53,7 @@ Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import
 | Variable | Default | Description |
 |---|---|---|
 | `CONFIG_URL` | *(unset)* | Public URL of a `config.json`. If unset and `/workspace/config.json` doesn't exist, the bundled example is used. |
-| `HF_TOKEN` | — | Hugging Face token. Required for gated models (FLUX.1, etc.). |
+| `HF_TOKEN` | — | Hugging Face token. Required for gated models (FLUX.1, LTX-2.5, etc.), whose terms its account must accept on the model's page first. |
 | `CIVITAI_TOKEN` | — | Civitai API token. Required for Civitai models. |
 | `INSTALL_SAGE` | `true` | Install SageAttention 2.x at boot. |
 | `SAGE_PREBUILT` | `true` | Try a prebuilt wheel matching your GPU's SM before any source build. |
