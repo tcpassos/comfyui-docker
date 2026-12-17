@@ -90,7 +90,7 @@ fills in.
 | `COMFYUI_TOKEN` | empty | Token for port 8188, in place of the chat's password. Use a secret (at least 20 characters from `A-Z a-z 0-9 _ -`). If empty, the pod generates one, keeps it in `/workspace/.comfyui-token` and prints the link in the Logs |
 | `COMFYUI_AUTH_MODE` | `token` | `off` removes the token: anyone with the address can use ComfyUI and run code on the pod |
 | `CONFIG_URL` | Anima config | Everything ComfyUI installs: models, LoRAs and nodes (see below). **Required** on a new volume |
-| `HF_TOKEN`, `CIVITAI_TOKEN` | — | For gated downloads and for the chat's searches (see "Civitai search"). Use secrets |
+| `HF_TOKEN`, `CIVITAI_TOKEN` | — | For gated downloads and for the chat's searches (see "Civitai search"). Use secrets. For LTX 2.5, the `HF_TOKEN` account must accept the terms at [Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) first |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level of the `CIVITAI_TOKEN` account |
 
 The image ships no chosen model: the LLM comes from the variables above and the image
@@ -193,8 +193,10 @@ model and Wan 2.2 together: for video, create the pod with a 110 GB volume.
 There is also **LTX 2.5**: video with sound (speech, music, effects) from an image or
 from a prompt, up to 10 seconds a clip, also as a loop, between two images or continued.
 It takes about 40 GB too, so it also needs the 110 GB volume; Wan 2.2 and LTX 2.5
-together need about 150 GB. Its Hugging Face repository is gated: `HF_TOKEN` must belong
-to an account that accepted Lightricks' terms.
+together need about 150 GB. Its Hugging Face repository is gated: before the first boot, open
+[huggingface.co/Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) signed in with
+the account of `HF_TOKEN` and accept the terms. Without that the pod starts without LTX and
+its log says so.
 
 ### Custom nodes
 
