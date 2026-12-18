@@ -231,6 +231,12 @@ logs/          fetch, llama, arthouse, danbooru, open-webui, provision
 comfyforge-boot.log   installation of the ComfyUI models
 ```
 
+**Cheaper storage:** keep the models on a **global volume** (any data center, first
+100 GB free) and attach a **10 GB network volume** for the rest. The pod finds the global
+volume on its own and puts the models there; chats, gallery and settings stay on the
+network volume. With a global volume alone, chats and the gallery are lost when the pod
+stops.
+
 ## Stopping or terminating
 
 - **Stop:** the GPU is no longer billed; the volume still is (stopped-volume rate). To

@@ -10,7 +10,11 @@
 # =============================================================================
 set -uo pipefail
 
-WORKSPACE="${WORKSPACE:-/workspace}"
+# Where the models and the data live, before anything is written: sets WORKSPACE (the
+# data) and MODELS_DIR ($WORKSPACE/models links to it when it is elsewhere, such as a
+# Runpod global volume). The base entrypoint sources it again, which changes nothing.
+# shellcheck source=../storage.sh
+source /usr/local/lib/comfy-storage.sh
 LOGS="$WORKSPACE/logs"
 MODELS="$WORKSPACE/models"
 ARTHOUSE_DATA="$WORKSPACE/arthouse"
@@ -23,6 +27,15 @@ if [[ -d "$WORKSPACE/easel" && ! -e "$ARTHOUSE_DATA" ]]; then
     mv "$WORKSPACE/easel" "$ARTHOUSE_DATA"
 fi
 mkdir -p "$LOGS" "$MODELS" "$ARTHOUSE_DATA" "$OWUI_DATA"
+# Open WebUI's embedding cache: with the data, never on an object store (the image sets
+# it to /workspace, which a global volume alone at /workspace is).
+[[ "${FASTEMBED_CACHE_PATH:-}" == /workspace/fastembed-cache ]] \
+    && export FASTEMBED_CACHE_PATH="$WORKSPACE/fastembed-cache"
+# arthouse downloads models in pieces too: on an object store, through the scratch disk.
+if [[ -n "$COMFY_MODELS_OBJECT_STORE" ]]; then
+    export ARTHOUSE_SCRATCH_DIR="$COMFY_SCRATCH_DIR/arthouse"
+    mkdir -p "$ARTHOUSE_SCRATCH_DIR"
+fi
 
 say() { echo -e "\e[35m[stack]\e[0m $*"; }
 
@@ -79,6 +92,10 @@ install_site() {  # install_site <conf>: the public port's server block, swapped
 }
 status llm starting
 status chat starting
+# The page says it when the chats will not survive the pod (comfy-storage).
+if [[ "$COMFY_STORAGE_NOTE" == ephemeral-data ]]; then
+    jq -n '{note: "ephemeral-data"}' > "$STATUS/storage.json" && chmod 644 "$STATUS/storage.json"
+fi
 # A container that ran before has the full chat in conf.d: put the page back first.
 install_site /opt/arthouse-stack/nginx-waiting.conf
 
@@ -149,6 +166,7 @@ export LLM_FILE MMPROJ_FILE LLM_ALIAS
     say "fetching the LLM into $MODELS"
     status llm download
     export FETCH_STATUS="$STATUS/fetch.json"
+    [[ -n "$COMFY_MODELS_OBJECT_STORE" ]] && export FETCH_SCRATCH_DIR="$COMFY_SCRATCH_DIR/llm"
     if [[ -n "$MMPROJ_FILE" ]]; then
         arthouse-fetch-model "$MMPROJ_URL" "$MMPROJ_FILE" "${MMPROJ_SHA256:-}" >> "$LOGS/fetch.log" 2>&1 \
             || { say "mmproj download failed, see $LOGS/fetch.log"; status llm failed download; exit 1; }

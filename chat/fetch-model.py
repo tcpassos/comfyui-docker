@@ -13,13 +13,18 @@ when given) is kept. Set HF_TOKEN for a gated repository.
 With FETCH_STATUS set to a path, the progress is written there as JSON, for the chat's
 waiting page: {"file", "done", "total"} every couple of seconds while downloading, and
 {"file", "verifying": true} while the sha256 is checked.
+
+With FETCH_SCRATCH_DIR set (the destination is an object store), the file is put
+together there and then copied to <dest> whole.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
@@ -182,15 +187,40 @@ def main() -> None:
             return
         print(f"[fetch] {dest} has the wrong sha256, downloading again", flush=True)
 
-    part = dest + ".part"
+    # The pieces land anywhere in the file. An object store (a Runpod global volume)
+    # rewrites the whole object for each, so there the file is put together on the
+    # scratch disk and copied over in one pass.
+    scratch = os.environ.get("FETCH_SCRATCH_DIR", "")
+    if scratch:
+        os.makedirs(scratch, exist_ok=True)
+        part = os.path.join(scratch, os.path.basename(dest) + ".part")
+    else:
+        part = dest + ".part"
     print(f"[fetch] {url} -> {dest} ({size / 1e9:.1f} GB, {THREADS} connections)", flush=True)
     _progress.start(size)
-    _download(url, part, size)
+    try:
+        _download(url, part, size)
+    except BaseException:
+        if scratch:   # nothing resumes it, and it takes the LLM's size on the small disk
+            with contextlib.suppress(OSError):
+                os.remove(part)
+        raise
     if want:
         got = _sha256(part)
         if got != want:
             os.remove(part)
             raise SystemExit(f"sha256 mismatch for {dest}: got {got}, want {want}")
+    if scratch:
+        print(f"[fetch] copying to {dest}", flush=True)
+        staged = dest + ".part"
+        try:
+            shutil.copyfile(part, staged)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.remove(staged)
+            raise
+        os.remove(part)
+        part = staged
     os.replace(part, dest)
     print(f"[fetch] {dest} ready", flush=True)
 

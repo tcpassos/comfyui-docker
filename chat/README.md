@@ -168,7 +168,7 @@ Versions up to 0.3.1 were published as `tcpassos/easel-stack`.
 | GPU | 48 GB (A40, RTX A6000, L40S, RTX 6000 Ada), CUDA ≥ 13.0 |
 | Ports | `8080/http` (chat), `8188/http` (ComfyUI) |
 | Container disk | 40 GB |
-| Volume | 60 GB at `/workspace` |
+| Volume | 60 GB at `/workspace`, or a global volume for the models plus a 10 GB network volume for the data (see below) |
 
 Open `https://<pod id>-8080.proxy.runpod.net`, sign in, and ask for an image.
 ComfyUI is at `https://<pod id>-8188.proxy.runpod.net`: the first time, type the chat's
@@ -270,3 +270,11 @@ secret key.
 /workspace/logs/         fetch, llama, arthouse, danbooru, open-webui, provision
 /workspace/comfyforge-boot.log   ComfyUI provisioning (from the base image)
 ```
+
+The models (the LLM included) can live on a Runpod global volume instead, which mounts
+in any data center and is free up to 100 GB: attach it together with a small network
+volume, and the pod finds it on its own and keeps the models there
+(`/workspace/models` becomes a link to `/workspace-global/models`). Chats, gallery and
+settings stay on the network volume. A global volume alone also works, but then those
+are lost when the pod stops, and the waiting page says so. See
+[Storage](../README.md#storage-models-and-data) in the base README.

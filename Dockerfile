@@ -71,6 +71,7 @@ RUN uv pip install --system -r "${COMFYUI_HOME}/requirements.txt" \
 #     with PROVISION_TARGET=/opt/preinstalled to pre-populate the image.
 COPY entrypoint.sh /usr/local/bin/comfy-entrypoint
 COPY provision.sh /usr/local/bin/comfy-provision
+COPY storage.sh /usr/local/lib/comfy-storage.sh
 COPY merge-preinstalled.sh /usr/local/bin/comfy-merge-preinstalled
 COPY restart.sh /usr/local/bin/comfy-restart
 # nginx.conf is a template: comfy-entrypoint writes conf.d/comfyui.conf from it on

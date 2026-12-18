@@ -1,23 +1,28 @@
 #!/bin/bash
 # =============================================================================
 #  Entrypoint for the comfyui-cloud image
-#  - Ensures the expected structure under /workspace
-#  - Reads /workspace/config.json (required; supply via CONFIG_URL or bake it in)
+#  - Settles where models and data live (comfy-storage: MODELS_DIR, WORKSPACE)
+#  - Ensures the expected structure under $WORKSPACE (default /workspace)
+#  - Reads $WORKSPACE/config.json (required; supply via CONFIG_URL or bake it in)
 #  - Syncs custom_nodes and models
-#  - Starts ComfyUI with --base-directory /workspace
+#  - Starts ComfyUI with --base-directory $WORKSPACE
 # =============================================================================
 set -uo pipefail
 
-# ----- Mirror all output to a log file inside /workspace ---------------------
+# ----- Where the models and the data live -------------------------------------
+# Sets WORKSPACE (the data) and MODELS_DIR (the models; $WORKSPACE/models links to it
+# when it is elsewhere, such as a Runpod global volume). Before anything is written.
+# The chat image's start.sh already ran it: then it changes nothing.
+# shellcheck source=storage.sh
+source /usr/local/lib/comfy-storage.sh
+
+# ----- Mirror all output to a log file inside the data folder -----------------
 # Lets users follow the boot over SSH (tail -f) or read it later.
 # Survives reboots in the persistent volume.
-mkdir -p /workspace 2>/dev/null || true
 # fd 3 is the container's own output (Runpod's Logs), without the file: ComfyUI's
 # link, which carries its token, is printed there only, never on the volume.
 exec 3>&1
-exec > >(tee -a /workspace/comfyforge-boot.log) 2>&1
-
-WORKSPACE="${WORKSPACE:-/workspace}"
+exec > >(tee -a "$WORKSPACE/comfyforge-boot.log") 2>&1
 COMFYUI_HOME="${COMFYUI_HOME:-/opt/ComfyUI}"
 CONFIG="${WORKSPACE}/config.json"
 PORT="${COMFYUI_PORT:-8188}"
@@ -180,6 +185,24 @@ check_disk() {
 }
 check_disk "/"           "Container Disk" 15
 check_disk "$WORKSPACE"  "Volume"         5
+if [[ -n "$COMFY_MODELS_OBJECT_STORE" ]]; then
+    # An object store grows as needed: nothing to check there. Each model file is
+    # downloaded whole on the container's disk first, so that disk needs room for the
+    # largest one.
+    ok "Models: $MODELS_DIR (object store; downloads go through $COMFY_SCRATCH_DIR)"
+    scratch_kb=$(df -P "$COMFY_SCRATCH_DIR" 2>/dev/null | awk 'NR==2 {print $4}')
+    if [[ -n "$scratch_kb" ]] && (( scratch_kb / 1024 / 1024 < 30 )); then
+        warn "Only $(( scratch_kb / 1024 / 1024 )) GB free on the container's disk: a model"
+        warn "file larger than that cannot be downloaded. 40 GB+ recommended."
+    fi
+elif [[ "$MODELS_DIR" != "$WORKSPACE/models" ]]; then
+    check_disk "$MODELS_DIR" "Models" 5
+fi
+if [[ "$COMFY_STORAGE_NOTE" == ephemeral-data ]]; then
+    warn "Chats, outputs and settings are on the container's disk and are lost when the"
+    warn "pod stops: this pod has no volume for its data. Add a network volume at"
+    warn "/workspace to keep them (a global volume then moves to /workspace-global)."
+fi
 
 # ----- Pre-flight: GPU / driver compatibility --------------------------------
 # Catches the most expensive failure mode: pod with NVIDIA driver too old for

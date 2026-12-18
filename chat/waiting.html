@@ -22,6 +22,9 @@
   .failed #step { color: #ff8589; }
   [hidden] { display: none !important; }
   code { font-size: 0.9em; }
+  .note { margin-top: 1rem; padding: 0.75rem 1rem; border: 1px solid #8a7526; border-radius: 6px;
+          background: #241f0e; color: #e8d38a; text-align: left; font-size: 0.95rem;
+          line-height: 1.45; text-wrap: pretty; }
 </style>
 </head>
 <body>
@@ -32,6 +35,7 @@
   <div class="bar" id="bar" hidden><div id="fill"></div></div>
   <p id="detail"></p>
   <p id="hint"></p>
+  <p id="note" class="note" role="status" hidden></p>
 </main>
 <script>
 "use strict";
@@ -48,6 +52,7 @@ const T = pt ? {
   of: "de",
   failedTitle: "O chat não conseguiu iniciar",
   failedHint: "Os detalhes estão em /workspace/logs/ no pod. Reiniciar o pod costuma resolver falhas de download.",
+  ephemeralData: "Este pod não tem um volume para os dados: os chats e a galeria se perdem quando ele parar. Para guardá-los, adicione um network volume ao criar o pod.",
   reasons: {
     download: "O download do modelo de linguagem falhou.",
     "llm-crash": "O modelo de linguagem fecha ao iniciar. Pode faltar memória na GPU, ou o arquivo não é um modelo válido.",
@@ -66,6 +71,7 @@ const T = pt ? {
   of: "of",
   failedTitle: "The chat could not start",
   failedHint: "The details are in /workspace/logs/ on the pod. Restarting the pod usually fixes a failed download.",
+  ephemeralData: "This pod has no volume for its data: chats and the gallery are lost when it stops. To keep them, add a network volume when you deploy the pod.",
   reasons: {
     download: "The language model download failed.",
     "llm-crash": "The language model closes as it starts. The GPU may be short of memory, or the file is not a valid model.",
@@ -107,7 +113,11 @@ async function tick() {
     location.reload();
     return;
   }
-  const [llm, chat, fetchState] = await Promise.all([json("llm.json"), json("chat.json"), json("fetch.json")]);
+  const [llm, chat, fetchState, storage] = await Promise.all(
+    [json("llm.json"), json("chat.json"), json("fetch.json"), json("storage.json")]);
+  const note = storage.note === "ephemeral-data" ? T.ephemeralData : "";
+  if ($("note").textContent !== note) $("note").textContent = note;   // no repeat for screen readers
+  $("note").hidden = !note;
   const failed = [llm, chat].find(s => s.phase === "failed");
   $("box").classList.toggle("failed", !!failed);
   $("title").textContent = failed ? T.failedTitle : T.title;
@@ -118,7 +128,7 @@ async function tick() {
     show(T.verify, fetchState.file);
   } else if (llm.phase === "download" && fetchState.total > 0) {
     const pct = Math.min(100, Math.floor(100 * fetchState.done / fetchState.total));
-    show(`${T.download}: ${pct}%`, `${fetchState.file} · ${gb(fetchState.done)} ${T.of} ${gb(fetchState.total)} GB`, pct);
+    show(`${T.download}: ${pct}%`, `${fetchState.file} (${gb(fetchState.done)} ${T.of} ${gb(fetchState.total)} GB)`, pct);
   } else if (llm.phase === "download") {
     show(T.download);
   } else if (llm.phase === "loading") {
