@@ -12,11 +12,12 @@
   function calling, vision on, the generate-image skill as its system prompt, and
   starter prompts for the empty chat screen;
 - hides the bare LLM and makes "arthouse" the default model;
-- switches on Open WebUI's context compaction, at a share of the LLM's context.
+- switches on Open WebUI's context compaction near the end of the LLM's context, with a
+  summary written without reasoning, without tools and within a length.
 
 What this script owns it rewrites on every boot. What the user set in Open WebUI is
 kept: an integration switched on or off (External Tools), tool servers and skills of
-their own, starter prompts they edited, and compaction settings they changed.
+their own, starter prompts they edited, and compaction and summary settings they changed.
 """
 from __future__ import annotations
 
@@ -59,13 +60,57 @@ STARTERS = [
      "prompt": "Which image models and LoRAs are installed here?"},
 ]
 STATE = os.path.join(DATA, "arthouse-provision.json")
-# Older messages are summarised once a conversation fills this share of the LLM's
-# context (LLM_CTX, the value llama-server was started with). The rest is room for a
-# reply (its reasoning included) and for the tool results of one round: llama-server
-# has no context shift (off by default, and --mmproj does not allow it), so a reply that
-# reaches LLM_CTX stops mid-word.
+# Older messages are summarised once a conversation comes within COMPACT_RESERVE tokens
+# of the end of the LLM's context (LLM_CTX, the value llama-server was started with), or
+# fills COMPACT_AT of it, whichever comes later. The reserve is room for a reply (its
+# reasoning included, capped at 8,192 by the preset) and for the tool results of one
+# round: llama-server has no context shift (off by default, and --mmproj does not allow
+# it), so a reply that reaches LLM_CTX stops mid-word. A share alone would leave most of
+# a large context unused; the share keeps that room in a small one.
 LLM_CTX = int(os.environ.get("LLM_CTX") or 32768)
 COMPACT_AT = 0.65
+COMPACT_RESERVE = 24576
+# How Open WebUI asks for the summary. Its own prompt asks for "concise, but complete"
+# with no length, so each summary rewrote the last one and grew, and with it the part of
+# every request that never goes away. In English, like the chat's other instructions.
+COMPACTION_PROMPT = """### Task:
+Write the summary of the conversation history that is being removed from the chat's
+context. It replaces the previous summary; the assistant continues from it.
+
+### Rules:
+- At most 350 words, as short bullet points. Reply with the summary only: no preamble,
+  no tool calls.
+- Merge the previous summary in. Keep what still matters; drop what was finished or
+  replaced.
+- Keep exactly: generation ids, file names, the model package and LoRAs in use, the
+  names of characters, styles and places, sizes and settings the user chose, the user's
+  preferences and decisions, and the task in progress or the next step.
+- Do not copy guides, tool descriptions, tool-result JSON or whole prompts: a generation
+  id is enough to look a prompt up again.
+- Do not invent details.
+
+### Previous Summary:
+{{PREVIOUS_SUMMARY}}
+
+### Messages Being Compacted:
+{{COMPACTED_MESSAGES}}
+
+### Recent Messages Kept In Context:
+{{RECENT_MESSAGES}}"""
+# Parameters of Open WebUI's own calls to the LLM: the summary, and the few other tasks
+# still on (search and image prompts), which lose nothing by them. The summary is
+# written without reasoning: with it, the 27B spent minutes per summary. The prompt
+# tells it not to call tools: a tool call sends Open WebUI to a slower summary without
+# the prompt cache. tool_choice "none" is not used because llama-server then returns
+# such a call as text, which would become the summary. max_tokens is the hard cap behind
+# the prompt's word limit. With the preset's medium reasoning effort, the template
+# writes nothing about reasoning before the conversation, so the summary call still
+# reads the conversation from llama-server's cache. The Admin page (Settings >
+# Interface, System Model) shows only its known fields and "custom parameters", so
+# chat_template_kwargs goes there, where the user can see and change it; Open WebUI
+# decodes its JSON and sends it in the request's body.
+SUMMARY_PARAMS = {"max_tokens": 1200,
+                  "custom_params": {"chat_template_kwargs": '{"enable_thinking": false}'}}
 DEFAULT_ADMIN_EMAIL = "admin@arthouse.local"
 # The project was called easel until 0.7.0. A volume from before keeps its admin
 # account, and its tool server, models and state file are replaced by the new ones.
@@ -423,24 +468,51 @@ def set_compaction(token: str, state: dict) -> None:
 
     Open WebUI ships this off, with a threshold of 80,000 tokens: more than most local
     contexts, so the LLM would overflow first. The summary is written by the chat's own
-    model. Settings changed in Open WebUI (Admin > Settings) are no longer the ones
-    saved here, and are kept.
+    model, with COMPACTION_PROMPT. Settings changed in Open WebUI (Admin > Settings) are
+    no longer the ones saved here, and are kept.
     """
     cfg = call("/api/v1/chats/config", token=token)
     keys = ("ENABLE_CONTEXT_COMPACTION", "CONTEXT_COMPACTION_TOKEN_THRESHOLD",
-            "CONTEXT_COMPACTION_TOKEN_CAP")
+            "CONTEXT_COMPACTION_TOKEN_CAP", "CONTEXT_COMPACTION_PROMPT_TEMPLATE")
     current = [cfg.get(k) for k in keys]
-    if "compaction" in state and current != state["compaction"]:
-        print("[webui] context compaction was changed in Open WebUI, kept", flush=True)
-        return
-    threshold = int(LLM_CTX * COMPACT_AT)
-    wanted = [True, threshold, threshold]
+    saved = state.get("compaction")
+    if saved is not None:
+        # A volume set up before the prompt was ours has Open WebUI's default there, "".
+        saved = list(saved) + [""] * (len(keys) - len(saved))
+        if current != saved:
+            print("[webui] context compaction was changed in Open WebUI, kept", flush=True)
+            return
+    threshold = max(int(LLM_CTX * COMPACT_AT), LLM_CTX - COMPACT_RESERVE)
+    wanted = [True, threshold, threshold, COMPACTION_PROMPT]
     if current != wanted:
         cfg.update(dict(zip(keys, wanted)))
-        cfg["CONTEXT_COMPACTION_PROMPT_TEMPLATE"] = cfg.get("CONTEXT_COMPACTION_PROMPT_TEMPLATE") or ""
         call("/api/v1/chats/config", cfg, token)
     state["compaction"] = wanted
     print(f"[webui] context compaction at {threshold} of {LLM_CTX} tokens", flush=True)
+
+
+def set_summary_params(token: str, state: dict) -> None:
+    """Have Open WebUI's own calls to the LLM (the summary) use SUMMARY_PARAMS.
+
+    The parameters are Open WebUI's "System Model" ones (Admin > Settings > Interface).
+    On the first boot, ours are added to what the user set there, and win where both set
+    the same one; once changed there after this, they are kept as they are.
+    """
+    cfg = call("/api/v1/system_model/config", token=token)
+    current = cfg.get("SYSTEM_MODEL_PARAMS") or {}
+    saved = state.get("summary_params")
+    if saved is not None and current != saved:
+        print("[webui] summary parameters were changed in Open WebUI, kept", flush=True)
+        return
+    wanted = {**current, **SUMMARY_PARAMS,
+              "custom_params": {**(current.get("custom_params") or {}),
+                                **SUMMARY_PARAMS["custom_params"]}}
+    if current != wanted:
+        cfg["SYSTEM_MODEL_PARAMS"] = wanted
+        call("/api/v1/system_model/config/update", cfg, token)
+    state["summary_params"] = wanted
+    print("[webui] summaries without reasoning, at most "
+          f"{SUMMARY_PARAMS['max_tokens']} tokens", flush=True)
 
 
 def hide_base_model(token: str) -> None:
@@ -496,6 +568,7 @@ def main() -> None:
     upsert_skills(token, integrations)
     upsert_model(token, integrations, state)
     set_compaction(token, state)
+    set_summary_params(token, state)
     save_state(state)
     hide_base_model(token)
     default_to_arthouse(token)
