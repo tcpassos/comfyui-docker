@@ -106,7 +106,12 @@ if [[ "$_storage_mode" == auto && -z "$_storage_models" && -n "${RUNPOD_POD_ID:-
     fi
     # No volume at /workspace (no volume at all, or a global volume the API mounted
     # at /workspace-global): the data is on the container's disk, lost at stop.
-    if [[ -z "$COMFY_STORAGE_NOTE" && -z "$(_storage_mount_type "$WORKSPACE")" ]]; then
+    # The deepest mount holding WORKSPACE, other than / (a subfolder of a volume, a
+    # trailing slash or a link still count as on that volume).
+    _storage_holder=$(awk -v d="$(realpath -m "$WORKSPACE")" \
+        '$2 != "/" && (d == $2 || index(d "/", $2 "/") == 1) && length($2) > length(m) { m = $2 }
+         END { print m }' "${COMFY_STORAGE_MOUNTS:-/proc/mounts}" 2>/dev/null)
+    if [[ -z "$COMFY_STORAGE_NOTE" && -z "$_storage_holder" ]]; then
         COMFY_STORAGE_NOTE=ephemeral-data
     fi
     # A global volume whose path was edited at deploy moves the network volume to
@@ -195,7 +200,7 @@ fi
 
 export WORKSPACE MODELS_DIR COMFY_MODELS_OBJECT_STORE COMFY_SCRATCH_DIR COMFY_STORAGE_NOTE
 export COMFY_STORAGE_SETTLED=1
-unset _storage_mode _storage_models _storage_link _storage_real_link _storage_mp
+unset _storage_mode _storage_models _storage_link _storage_real_link _storage_mp _storage_holder
 unset -f _storage_say _storage_mount_type _storage_is_object_store _storage_takes_links
 
 fi
