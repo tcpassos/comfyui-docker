@@ -12,6 +12,9 @@
 #    HF_TOKEN             HuggingFace token (optional)
 #    CIVITAI_TOKEN        Civitai token (optional)
 #    UPDATE_NODES         If "true", git-pull existing nodes (default false)
+#    MODELS_DIR, COMFY_MODELS_OBJECT_STORE, COMFY_SCRATCH_DIR
+#                         From comfy-storage: models on an object store are
+#                         downloaded on the scratch disk and copied over whole
 # =============================================================================
 set -uo pipefail
 
@@ -20,6 +23,9 @@ TARGET="${PROVISION_TARGET:-/workspace}"
 HF_TOKEN="${HF_TOKEN:-}"
 CIVITAI_TOKEN="${CIVITAI_TOKEN:-}"
 UPDATE_NODES="${UPDATE_NODES:-false}"
+# Set by comfy-storage when MODELS_DIR is an object store (a Runpod global volume):
+# model files are then downloaded on SCRATCH and copied over whole.
+SCRATCH="${COMFY_SCRATCH_DIR:-/var/tmp/comfy-scratch}"
 
 C_CYAN="\e[36m"; C_GREEN="\e[32m"; C_RED="\e[31m"; C_YELLOW="\e[33m"; C_RESET="\e[0m"
 log()  { echo -e "${C_CYAN}[*]${C_RESET} $*"; }
@@ -148,9 +154,17 @@ _drop_parts() {  # what an earlier aria2 or curl run left, once the file is whol
 _download_hf_xet() {
     local repo_type="$1" repo_id="$2" revision="$3" path_in_repo="$4"
     local dest_dir="$5" fname="$6"
-    local tmp_dir
-    mkdir -p "$TARGET/.provision-tmp"
-    tmp_dir=$(mktemp -d "$TARGET/.provision-tmp/hf.XXXXXX")
+    local tmp_dir tmp_root
+    # Beside the folder (same disk, so the move is a rename), except for a download
+    # that is copied to an object store afterwards: then dest_dir is on the scratch disk.
+    tmp_root="$TARGET/.provision-tmp"
+    if [[ "$dest_dir" == "$SCRATCH"/* ]]; then
+        tmp_root="$SCRATCH/.provision-tmp"
+    elif [[ -n "${MODELS_DIR:-}" && "$(realpath -m "$dest_dir")/" == "$(realpath -m "$MODELS_DIR")/"* ]]; then
+        tmp_root="$(realpath -m "$MODELS_DIR")/.provision-tmp"   # MODELS_DIR on its own disk
+    fi
+    mkdir -p "$tmp_root"
+    tmp_dir=$(mktemp -d "$tmp_root/hf.XXXXXX")
     if ! HF_XET_HIGH_PERFORMANCE=1 python3 - <<PY
 import os, sys
 from huggingface_hub import hf_hub_download
@@ -231,6 +245,46 @@ download_model() {
         fi
     fi
 
+    # Models on an object store (a Runpod global volume, see comfy-storage) take a
+    # file written once, front to back; the downloaders below write theirs in pieces,
+    # anywhere in the file. So the file is downloaded on the container's disk first,
+    # then copied over.
+    if _on_object_store "$dest_dir"; then
+        # One folder per destination: the same file name in two kinds never shares a part.
+        local work_dir
+        work_dir="$SCRATCH/downloads/$(realpath -m "$dest_dir" | md5sum | cut -c1-12)"
+        mkdir -p "$work_dir"
+        _fetch_file "$url" "$work_dir" "$fname" "$auth_header" || return $?
+        _publish "$work_dir" "$dest_dir" "$fname"
+        return $?
+    fi
+    _fetch_file "$url" "$dest_dir" "$fname" "$auth_header"
+}
+
+_on_object_store() {  # _on_object_store <dir>: inside MODELS_DIR, and that is an object store
+    [[ -n "${COMFY_MODELS_OBJECT_STORE:-}" && -n "${MODELS_DIR:-}" ]] || return 1
+    local dir models
+    dir=$(realpath -m "$1"); models=$(realpath -m "$MODELS_DIR")
+    [[ "$dir/" == "$models/"* ]]
+}
+
+# Copy a whole file from the container's disk into its folder on the object store:
+# under a hidden name first, which ComfyUI does not list, then renamed.
+_publish() {  # _publish <from dir> <to dir> <name>
+    local from="$1" to="$2" fname="$3"
+    log "Copying $fname to $to"
+    if cp "$from/$fname" "$to/.$fname.part" && mv -f "$to/.$fname.part" "$to/$fname"; then
+        rm -f "$from/$fname"
+        return 0
+    fi
+    warn "Could not copy $fname to $to"
+    rm -f "$to/.$fname.part" "$from/$fname"
+    return 1
+}
+
+# Download `url` to `dest_dir/fname` with the fastest tool that works.
+_fetch_file() {  # _fetch_file <url> <dest dir> <name> <auth header>
+    local url="$1" dest_dir="$2" fname="$3" auth_header="$4"
     # HuggingFace URLs: try huggingface_hub + hf-xet first.
     # Falls through to aria2c/curl on any failure.
     if [[ "$url" =~ ^https://huggingface\.co/(datasets/)?([^/]+/[^/]+)/resolve/([^/?#]+)/([^?#]+) ]]; then
@@ -278,7 +332,9 @@ download_model() {
 # ----- Process config.json ---------------------------------------------------
 declare -A GATED_REPOS=()
 log "Provisioning from $CONFIG → $TARGET"
-rm -rf "$TARGET/.provision-tmp"   # left by a download cut off with the pod
+# Left by a download cut off with the pod.
+rm -rf "$TARGET/.provision-tmp" "$SCRATCH/.provision-tmp" "$SCRATCH/downloads"
+[[ -n "${MODELS_DIR:-}" ]] && rm -rf "$(realpath -m "$MODELS_DIR")/.provision-tmp"
 
 # Custom nodes — accepts a string "url" OR an object {url, ref, subdir}
 NUM_NODES=$(jq -r '.nodes | length // 0' "$CONFIG")

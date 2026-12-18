@@ -47,7 +47,14 @@ shopt -s nullglob
 for entry in "$SRC"/*; do
     name=$(basename "$entry")
     [[ "$name" == ".manifest.json" ]] && continue
-    cp -rn "$entry" "$DST/" 2>/dev/null || warn "Some files in $name were not copied (already present?)"
+    # Into the folder's contents: $DST/models may be a link to another disk
+    # (comfy-storage), which `cp -rn models $DST/` would refuse to merge into.
+    if [[ -d "$entry" ]]; then
+        mkdir -p "$DST/$name"
+        cp -rn "$entry/." "$DST/$name/" 2>/dev/null || warn "Some files in $name were not copied (already present?)"
+    else
+        cp -n "$entry" "$DST/" 2>/dev/null || warn "$name was not copied (already present?)"
+    fi
 done
 shopt -u nullglob
 

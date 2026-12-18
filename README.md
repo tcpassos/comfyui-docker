@@ -31,6 +31,26 @@ A second image, `tcpassos/comfyui-cloud-chat`, is this one plus a chat that draw
 | SageAttention wheel cache | `/workspace/cache/sage_wheels` | Yes (volume) |
 | List of nodes + models to download | `/workspace/config.json` | Yes (volume) |
 
+## Storage: models and data
+
+Models are a cache: everything in the models folder comes back from `config.json` at the next boot. Everything else under `/workspace` (outputs, workflows, nodes, tokens, the chat's data) needs a regular disk. So the models may live somewhere else, and `/workspace/models` becomes a link to that folder:
+
+| Setup | Models | Data | Notes |
+|---|---|---|---|
+| One volume at `/workspace` (RunPod network volume or volume disk, Vast.ai disk, a local folder) | `/workspace/models` | `/workspace` | As before. Nothing to set. |
+| RunPod global volume + a network volume (or the volume disk) | the global volume (`/workspace-global/models`) | `/workspace` | Found on its own. The global volume mounts in any data center and its first 100 GB are free; the small volume for the data stays in one data center. |
+| RunPod global volume alone | the global volume, at `/workspace/models` | the container's disk | Found on its own, with a warning: chats, outputs and settings are **lost when the pod stops**. Add a network volume to keep them. |
+| No volume | the container's disk | the container's disk | Everything is downloaded at each start. |
+| Docker on your own computer | any folder, with `MODELS_DIR` | the folder mounted at `/workspace` | e.g. `-v D:\models:/models -e MODELS_DIR=/models -v comfy-data:/workspace` |
+
+| Variable | Default | |
+|---|---|---|
+| `MODELS_DIR` | `$WORKSPACE/models` | Where the models are. Another folder: `$WORKSPACE/models` links to it, so ComfyUI, provisioning and the chat keep using that path. If `$WORKSPACE/models` already holds files, they stay in use and the log says how to move them (`rsync -a /workspace/models/ <new folder>/`). |
+| `STORAGE_MODE` | `auto` | `auto` looks for a RunPod global volume, on RunPod pods only. `manual` uses `MODELS_DIR` and `WORKSPACE` as given. |
+| `COMFY_SCRATCH_DIR` | `/var/tmp/comfy-scratch` | On the container's disk. Models bound for a global volume are downloaded here whole, then copied over: an object store takes a file written once, front to back. The container disk needs room for the largest model file (40 GB+ recommended). |
+
+A global volume is object storage: it has no file locks, hard links or permission bits, so it only ever holds models. It is told apart from a network volume by a hard link that cannot be made on it. Its first 100 GB per account are free, then it costs the same per GB as a network volume, plus a small charge per request; RunPod deletes global volumes 15 days after the account balance reaches $0 with a charge due. See RunPod's [Global volumes](https://docs.runpod.io/storage/globalvolume/overview).
+
 ## Build
 
 The Dockerfile defaults to the CUDA 13 base (image tag `:latest`):
@@ -167,7 +187,7 @@ Templates → your template → **Deploy**:
 - **GPU**: the image (CUDA 13) needs NVIDIA driver **≥ 580 (R580)**. Use the **CUDA Version ≥ 13.0** filter on RunPod / Vast.ai.
 
   The entrypoint's pre-flight check aborts in <1s with a clear message if you land on a host with an older driver: deploy another pod.
-- **Volume**: ✅ enable to persist `/workspace` across stops.
+- **Volume**: ✅ enable to persist `/workspace` across stops. To keep the models on a global volume (free up to 100 GB, any data center), attach it together with a small network volume for the data (10 GB is plenty): see [Storage](#storage-models-and-data).
 - **Region**: any; prefer the same region where you already have a volume if reusing it.
 
 Deploy → wait for "Running".

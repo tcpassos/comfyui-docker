@@ -80,7 +80,7 @@ ComfyUI's port asks for a token: ComfyUI runs code for whoever reaches it. Open 
 |---|---|---|
 | ComfyUI, Python, torch, uv, aria2 | `/opt/ComfyUI` (image) | No |
 | Custom nodes | `/workspace/custom_nodes` | Yes (volume) |
-| Models | `/workspace/models/<category>` | Yes |
+| Models | `/workspace/models/<category>` (a link to `MODELS_DIR` when set, or to a RunPod global volume found on its own) | Yes |
 | Outputs, ComfyUI user configs | `/workspace/output`, `/workspace/user` | Yes |
 | SageAttention wheel cache | `/workspace/cache/sage_wheels` | Yes |
 | `config.json` (nodes + models) | `/workspace/config.json` | Yes |
