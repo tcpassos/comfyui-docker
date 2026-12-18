@@ -54,8 +54,9 @@ Image: `tcpassos/comfyui-cloud-chat:0.16.0`, built on `tcpassos/comfyui-cloud`.
 | Not supported | V100, RTX 20xx, T4 |
 
 Needs CUDA 13.0 or newer on the host. Measured on an A40: ~20 GB of VRAM for the LLM
-with a 64k context, up to ~5 GB for ComfyUI with the image models and 17-24 GB with the
-video models (Wan 2.2, LTX 2.5), ~29 tokens/s. Both fit a 48 GB card together.
+with a 64k context (~21 GB with the 96k it now uses), up to ~5 GB for ComfyUI with the
+image models and 17-24 GB with the video models (Wan 2.2, LTX 2.5),
+~29 tokens/s. Both fit a 48 GB card together.
 
 ## Ports
 
@@ -85,7 +86,7 @@ fills in.
 | `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Direct link to the `.gguf` on Hugging Face. **Required**: without it the pod does not start |
 | `LLM_SHA256` | hash of that model | Checks the file. **When you change `LLM_URL`, change it too or set `none`** |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | projector from the same repository | Vision: without it the LLM cannot see the previews |
-| `LLM_CTX` | `65536` | Context size |
+| `LLM_CTX` | `98304` | Context size |
 | `LLM_EXTRA_ARGS` | `--no-reasoning-preserve --reasoning-effort medium --reasoning-budget 8192 -ctk q8_0 -ctv q8_0` | Extra llama-server flags. Reasoning is capped at 8k tokens per reply, so the reply fits in the context that is left |
 | `COMFYUI_TOKEN` | empty | Token for port 8188, in place of the chat's password. Use a secret (at least 20 characters from `A-Z a-z 0-9 _ -`). If empty, the pod generates one, keeps it in `/workspace/.comfyui-token` and prints the link in the Logs |
 | `COMFYUI_AUTH_MODE` | `token` | `off` removes the token: anyone with the address can use ComfyUI and run code on the pod |
@@ -126,9 +127,10 @@ Tool servers and skills you add yourself in Open WebUI are kept across boots.
 
 ### Long conversations
 
-When a conversation fills 65% of the LLM's context (`LLM_CTX`), the older messages are
-replaced by a summary written by the LLM itself, and the recent ones stay whole. The rest
-of the context is left free for the reply. The chat also shows how much of that limit
+When a conversation comes within 24k tokens of the end of the LLM's context (`LLM_CTX`),
+or fills 65% of a small one, the older messages are replaced by a short summary written
+by the LLM itself, without reasoning, and the recent ones stay whole. The rest of the
+context is left free for the reply. The chat also shows how much of that limit
 the conversation already uses. To change the limit or turn it off, use the chat's admin
 settings; the choice is kept.
 

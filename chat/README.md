@@ -26,7 +26,7 @@ On Runpod it is the template **ComfyUI One-Click Deploy + Chat**.
 | `LLM_URL` | none, **required** | Direct link to the GGUF to serve. See `presets/` |
 | `LLM_SHA256` | — | Hash of that file. Empty = not checked |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | — | Vision projector. Empty = no vision (the LLM cannot look at the previews) |
-| `LLM_CTX` | `32768` | Context size (the preset uses `65536`) |
+| `LLM_CTX` | `32768` | Context size (the preset uses `98304`) |
 | `LLM_EXTRA_ARGS` | — | More `llama-server` flags, e.g. `--reasoning-budget 512` |
 
 `LLM_SHA256`, `MMPROJ_URL`, `MMPROJ_SHA256` and `LLM_EXTRA_ARGS` accept `none`, which
@@ -114,13 +114,22 @@ build fails if a new Open WebUI version no longer matches the patch.
 
 ## Long conversations
 
-Open WebUI's context compaction is switched on: once a conversation fills 65% of the
-LLM's context (`LLM_CTX`), the older messages are replaced by a summary written by the
-same LLM, and the recent ones stay as they are. The rest is room for the reply. The chat
-also shows how much of that limit a conversation uses. Open WebUI ships this off, with a
-limit of 80,000 tokens, which a local LLM would overflow before reaching. Settings
-changed in Open WebUI are kept; a volume still on the earlier default moves to the new
-one at the next boot.
+Open WebUI's context compaction is switched on: once a conversation comes within 24k
+tokens of the end of the LLM's context (`LLM_CTX`), or fills 65% of it when that comes
+later (a small context), the older messages are replaced by a summary written by the same
+LLM, and the recent ones stay as they are. The rest is room for the reply, its reasoning
+and one round of tool results. The chat also shows how much of that limit a conversation
+uses. Open WebUI ships this off, with a limit of 80,000 tokens, which a local LLM would
+overflow before reaching. Settings changed in Open WebUI are kept; a volume still on the
+earlier default moves to the new one at the next boot.
+
+The summary has its own prompt (at most ~350 words, merging the previous summary,
+keeping generation ids, files, LoRAs, names and the user's decisions) and is written
+without reasoning and within 1,200 tokens, set as Open WebUI's System Model parameters
+(`max_tokens`, and the custom parameter `chat_template_kwargs` with
+`enable_thinking: false`; Admin > Settings > Interface). With
+Open WebUI's default prompt and the chat's reasoning, each summary took minutes and
+rewrote the last one, growing every time.
 
 The preset caps the LLM's reasoning (`--reasoning-effort medium --reasoning-budget 8192`
 in `LLM_EXTRA_ARGS`) so that a reply fits in that room. llama-server has no context
