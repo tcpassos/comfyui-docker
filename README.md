@@ -40,7 +40,7 @@ Models are a cache: everything in the models folder comes back from `config.json
 | One volume at `/workspace` (RunPod network volume or volume disk, Vast.ai disk, a local folder) | `/workspace/models` | `/workspace` | As before. Nothing to set. |
 | RunPod global volume + a network volume (or the volume disk) | the global volume (`/workspace-global/models`) | `/workspace` | Found on its own. The global volume mounts in any data center and its first 100 GB are free; the small volume for the data stays in one data center. |
 | RunPod global volume alone | the global volume, at `/workspace/models` | the container's disk | Found on its own, with a warning: chats, outputs and settings are **lost when the pod stops**. Add a network volume to keep them. |
-| No volume | the container's disk | the container's disk | Everything is downloaded at each start. |
+| No volume (or, through RunPod's API, a global volume alone, which it mounts at `/workspace-global`) | the container's disk (or the global volume) | the container's disk | Models are downloaded at each start unless they are on a global volume. On RunPod, the same warning says the data is lost when the pod stops. |
 | Docker on your own computer | any folder, with `MODELS_DIR` | the folder mounted at `/workspace` | e.g. `-v D:\models:/models -e MODELS_DIR=/models -v comfy-data:/workspace` |
 
 | Variable | Default | |

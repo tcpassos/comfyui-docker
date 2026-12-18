@@ -160,7 +160,7 @@ _download_hf_xet() {
     tmp_root="$TARGET/.provision-tmp"
     if [[ "$dest_dir" == "$SCRATCH"/* ]]; then
         tmp_root="$SCRATCH/.provision-tmp"
-    elif [[ -n "${MODELS_DIR:-}" && "$(realpath -m "$dest_dir")/" == "$(realpath -m "$MODELS_DIR")/"* ]]; then
+    elif _models_elsewhere && [[ "$(realpath -m "$dest_dir")/" == "$(realpath -m "$MODELS_DIR")/"* ]]; then
         tmp_root="$(realpath -m "$MODELS_DIR")/.provision-tmp"   # MODELS_DIR on its own disk
     fi
     mkdir -p "$tmp_root"
@@ -261,6 +261,11 @@ download_model() {
     _fetch_file "$url" "$dest_dir" "$fname" "$auth_header"
 }
 
+_models_elsewhere() {  # MODELS_DIR is a folder outside TARGET (maybe another disk)
+    [[ -n "${MODELS_DIR:-}" ]] || return 1
+    [[ "$(realpath -m "$MODELS_DIR")/" != "$(realpath -m "$TARGET")/"* ]]
+}
+
 _on_object_store() {  # _on_object_store <dir>: inside MODELS_DIR, and that is an object store
     [[ -n "${COMFY_MODELS_OBJECT_STORE:-}" && -n "${MODELS_DIR:-}" ]] || return 1
     local dir models
@@ -334,7 +339,7 @@ declare -A GATED_REPOS=()
 log "Provisioning from $CONFIG → $TARGET"
 # Left by a download cut off with the pod.
 rm -rf "$TARGET/.provision-tmp" "$SCRATCH/.provision-tmp" "$SCRATCH/downloads"
-[[ -n "${MODELS_DIR:-}" ]] && rm -rf "$(realpath -m "$MODELS_DIR")/.provision-tmp"
+_models_elsewhere && rm -rf "$(realpath -m "$MODELS_DIR")/.provision-tmp"
 
 # Custom nodes — accepts a string "url" OR an object {url, ref, subdir}
 NUM_NODES=$(jq -r '.nodes | length // 0' "$CONFIG")

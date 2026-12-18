@@ -17,7 +17,8 @@
 #                           volume, data on /workspace;
 #                         - a global volume at /workspace, alone: models on it, data
 #                           on the container's disk, which is lost when the pod stops
-#                           (a warning says so; COMFY_STORAGE_NOTE=ephemeral-data).
+#                           (a warning says so; COMFY_STORAGE_NOTE=ephemeral-data,
+#                           also set on a Runpod pod with no volume at /workspace).
 #                       manual uses MODELS_DIR and WORKSPACE as given.
 #    COMFY_SCRATCH_DIR  The container's disk, for downloads that go to an object store
 #                       (default /var/tmp/comfy-scratch).
@@ -103,6 +104,11 @@ if [[ "$_storage_mode" == auto && -z "$_storage_models" && -n "${RUNPOD_POD_ID:-
         done < <(awk '$2 ~ /^\/workspace-/ || $3 ~ /^fuse/ { print $2 }' \
                      "${COMFY_STORAGE_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -u)
     fi
+    # No volume at /workspace (no volume at all, or a global volume the API mounted
+    # at /workspace-global): the data is on the container's disk, lost at stop.
+    if [[ -z "$COMFY_STORAGE_NOTE" && -z "$(_storage_mount_type "$WORKSPACE")" ]]; then
+        COMFY_STORAGE_NOTE=ephemeral-data
+    fi
     # A global volume whose path was edited at deploy moves the network volume to
     # /workspace-2, and /workspace is then the container's disk.
     if [[ -z "$(_storage_mount_type "$WORKSPACE")" && -n "$(_storage_mount_type /workspace-2)" \
@@ -179,11 +185,11 @@ fi
 _storage_say "data: $WORKSPACE"
 if [[ "$COMFY_STORAGE_NOTE" == ephemeral-data ]]; then
     _storage_say "============================================================"
-    _storage_say " /workspace is a global volume, the only volume of this pod."
-    _storage_say " Models are kept on it. Chats, gallery, outputs and settings"
-    _storage_say " are on the container's disk and are LOST when the pod stops."
-    _storage_say " To keep them: add a network volume when deploying (it takes"
-    _storage_say " /workspace, the global volume moves to /workspace-global)."
+    _storage_say " This pod has no volume for its data: chats, gallery, outputs"
+    _storage_say " and settings are on the container's disk and are LOST when the"
+    _storage_say " pod stops. To keep them, add a network volume at /workspace"
+    _storage_say " when deploying (a global volume then moves to /workspace-global"
+    _storage_say " and keeps the models)."
     _storage_say "============================================================"
 fi
 

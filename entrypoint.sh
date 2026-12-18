@@ -200,8 +200,8 @@ elif [[ "$MODELS_DIR" != "$WORKSPACE/models" ]]; then
 fi
 if [[ "$COMFY_STORAGE_NOTE" == ephemeral-data ]]; then
     warn "Chats, outputs and settings are on the container's disk and are lost when the"
-    warn "pod stops: /workspace is a global volume, the only volume. Add a network volume"
-    warn "to keep them (it takes /workspace; the global volume moves to /workspace-global)."
+    warn "pod stops: this pod has no volume for its data. Add a network volume at"
+    warn "/workspace to keep them (a global volume then moves to /workspace-global)."
 fi
 
 # ----- Pre-flight: GPU / driver compatibility --------------------------------
