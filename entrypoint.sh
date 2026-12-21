@@ -307,6 +307,23 @@ elif [[ ! -f "$CONFIG" ]]; then
     fi
 fi
 
+# ----- A copy of the models on the container's disk --------------------------
+# Models on an object store (a Runpod global volume) load several times slower than
+# from a local disk: ComfyUI reads each layer in small pieces when it is first used,
+# and every piece goes over the network. comfy-model-cache keeps a copy on the
+# container's disk, read front to back, and ComfyUI looks there first (its own
+# extra_model_paths mechanism); a file not copied yet still loads from the store.
+# COMFY_MODEL_CACHE: auto (default: on with an object store), on, off.
+COMFY_MODEL_CACHE="${COMFY_MODEL_CACHE:-auto}"
+if [[ "$COMFY_MODEL_CACHE" == on || ( "$COMFY_MODEL_CACHE" == auto && -n "$COMFY_MODELS_OBJECT_STORE" ) ]]; then
+    export COMFY_MODEL_CACHE_DIR="${COMFY_MODEL_CACHE_DIR:-/var/tmp/comfy-model-cache}"
+    mkdir -p "$COMFY_MODEL_CACHE_DIR"
+    : > "$COMFY_MODEL_CACHE_DIR/.priority"    # provisioning lists the pod's models in it
+    ok "Models: a copy goes to $COMFY_MODEL_CACHE_DIR, ComfyUI reads it first (COMFY_MODEL_CACHE=off to stop)"
+else
+    unset COMFY_MODEL_CACHE_DIR
+fi
+
 # ----- Provision custom_nodes, models, workflows from config.json -----------
 # All provisioning logic lives in /usr/local/bin/comfy-provision (a reusable
 # script also invoked at build time by ComfyForge-generated Dockerfile.bake to
@@ -317,6 +334,19 @@ HF_TOKEN="${HF_TOKEN:-}" CIVITAI_TOKEN="${CIVITAI_TOKEN:-}" \
 UPDATE_NODES="${UPDATE_NODES:-false}" \
     /usr/local/bin/comfy-provision \
     || { err "Provisioning failed — aborting"; exit 1; }
+
+# The copy starts now, in the background, with the pod's own models first; it never
+# holds up the boot.
+COMFY_CACHE_ARGS=()
+if [[ -n "${COMFY_MODEL_CACHE_DIR:-}" ]]; then
+    COMFY_CACHE_YAML=/run/comfy-model-cache.yaml
+    if MODELS_DIR="$MODELS_DIR" /usr/local/bin/comfy-model-cache yaml "$COMFY_CACHE_YAML"; then
+        COMFY_CACHE_ARGS=(--extra-model-paths-config "$COMFY_CACHE_YAML")
+        MODELS_DIR="$MODELS_DIR" nice -n 10 /usr/local/bin/comfy-model-cache run &
+    else
+        warn "Could not set up the copy of the models: ComfyUI reads them from $MODELS_DIR"
+    fi
+fi
 
 # ----- Sage Attention install (runtime, GPU-arch specific) -------------------
 # Sage 2.x must match the target GPU's compute capability
@@ -543,6 +573,7 @@ start_comfyui() {
         --base-directory "$WORKSPACE" \
         --enable-cors-header \
         --disable-smart-memory \
+        "${COMFY_CACHE_ARGS[@]}" \
         "$@" &
     COMFY_PID=$!
     echo "$COMFY_PID" > "$COMFY_PIDFILE"

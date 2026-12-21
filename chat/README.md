@@ -286,8 +286,10 @@ in any data center and is free up to 100 GB: attach it together with a small net
 volume, and the pod finds it on its own and keeps the models there
 (`/workspace/models` becomes a link to `/workspace-global/models`). Chats, gallery and
 settings stay on the network volume. A global volume alone also works, but then those
-are lost when the pod stops, and the waiting page says so. The first render with each
-model after a boot is slower there (a few minutes for a video model: ComfyUI reads the
-weights from the global volume as it needs them, at about 13 MB/s when tested);
-the next ones come from memory. See
+are lost when the pod stops, and the waiting page says so. ComfyUI loads models slowly
+straight from a global volume (it reads them in small pieces over the network), so the
+pod copies them to the container's disk in the background at each boot,
+the config's models first, and ComfyUI reads that copy: give the pod a container disk
+of the models plus the largest model plus about 35 GB. A model not copied yet still loads from the
+global volume, a few minutes slower for a video model. See
 [Storage](../README.md#storage-models-and-data) in the base README.

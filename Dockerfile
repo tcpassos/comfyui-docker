@@ -74,6 +74,7 @@ COPY provision.sh /usr/local/bin/comfy-provision
 COPY storage.sh /usr/local/lib/comfy-storage.sh
 COPY merge-preinstalled.sh /usr/local/bin/comfy-merge-preinstalled
 COPY restart.sh /usr/local/bin/comfy-restart
+COPY model-cache.py /usr/local/bin/comfy-model-cache
 # nginx.conf is a template: comfy-entrypoint writes conf.d/comfyui.conf from it on
 # every boot, with the port, the token and the auth mode (see COMFYUI_AUTH_MODE).
 COPY nginx.conf /etc/nginx/comfyui.conf.template
@@ -85,11 +86,13 @@ RUN sed -i 's/\r$//' /usr/local/bin/comfy-entrypoint \
                      /usr/local/bin/comfy-provision \
                      /usr/local/bin/comfy-merge-preinstalled \
                      /usr/local/bin/comfy-restart \
+                     /usr/local/bin/comfy-model-cache \
                      /etc/nginx/comfyui.conf.template \
     && chmod +x /usr/local/bin/comfy-entrypoint \
               /usr/local/bin/comfy-provision \
               /usr/local/bin/comfy-merge-preinstalled \
               /usr/local/bin/comfy-restart \
+              /usr/local/bin/comfy-model-cache \
     && rm -f /etc/nginx/sites-enabled/default \
     && rm -f /etc/nginx/conf.d/default.conf \
     # RunPod base image's nginx.conf does NOT include conf.d/*.conf — inject it

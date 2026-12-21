@@ -237,8 +237,9 @@ comfyforge-boot.log   installation of the ComfyUI models
 100 GB free) and attach a **10 GB network volume** for the rest. The pod finds the global
 volume on its own and puts the models there; chats, gallery and settings stay on the
 network volume. With a global volume alone, chats and the gallery are lost when the pod
-stops. The first picture or video with each model after a boot takes a few minutes more
-there (ComfyUI reads the model from the global volume); the next ones do not.
+stops. At each boot the pod copies the models to its container disk in the background,
+so give it a container disk of the models plus the largest model plus about 35 GB; a model not copied
+yet takes a few minutes more to load the first time.
 
 ## Stopping or terminating
 
