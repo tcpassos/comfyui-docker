@@ -196,17 +196,18 @@ shows that it is not ready.
 ### ComfyUI's token
 
 ComfyUI's port asks for a token, as in the base image ([Access](../README.md#access-the-comfyui-token)).
-**One password for the pod**: when the template sets `WEBUI_ADMIN_PASSWORD` (15+
-characters) and neither `COMFYUI_TOKEN` nor `OPEN_BUTTON_TOKEN`, ComfyUI's sign-in page
+**One password for the pod**: when the template sets `WEBUI_ADMIN_PASSWORD` (any
+characters, any length) and neither `COMFYUI_TOKEN` nor `OPEN_BUTTON_TOKEN`, ComfyUI's sign-in page
 takes the chat's password. The chat's admin can already run code on the pod (Open
 WebUI's Functions and Tools), so this gives nobody more than the chat's password already
 does. It is the `WEBUI_ADMIN_PASSWORD` of the template on this boot: Open WebUI only takes
 it on a volume's first boot, so after changing the password inside the chat, or the
 secret later, the two differ. The password only works on the sign-in page, which allows
-about 30 tries a minute for the whole pod (about 43,000 a day: choose a password that is
-not a phrase people use); the cookie it sets, the link and the header use the pod's
+about 10 tries a minute for the whole pod (about 14,000 a day: choose a password that is
+not a phrase people use; the boot says so when it is under 12 bytes); the cookie it sets, the link and the header use the pod's
 token. Someone who keeps trying can hold that page back; the link in the Logs still
-works.
+works. When the chat's password is not used (the template sets none, or names a Runpod
+secret that was not found), ComfyUI's sign-in page says so and what to do instead.
 
 The token is `COMFYUI_TOKEN` when set (use a Runpod secret; it is not printed), else
 `OPEN_BUTTON_TOKEN` (Vast.ai), else one generated on the first boot, kept in

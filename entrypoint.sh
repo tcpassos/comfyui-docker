@@ -50,6 +50,9 @@ COMFY_AUTH_MODE="${COMFYUI_AUTH_MODE:-token}"
 # From chat/start.sh only (the chat's password, encoded): kept in a shell variable, out
 # of the environment of everything this script starts.
 COMFY_CHAT_TOKEN="${COMFYUI_CHAT_TOKEN:-}"; unset COMFYUI_CHAT_TOKEN
+# Also from chat/start.sh: why the chat's password is not used here, when it is not
+# (unresolved, unreadable, missing), for the sign-in page to say.
+COMFY_CHAT_NOTE="${COMFYUI_CHAT_PASSWORD_NOTE:-}"; unset COMFYUI_CHAT_PASSWORD_NOTE
 COMFY_TOKEN_FILE="${WORKSPACE}/.comfyui-token"
 case "$COMFY_AUTH_MODE" in
     token)
@@ -88,11 +91,11 @@ case "$COMFY_AUTH_MODE" in
                 exit 1
             fi
         fi
-        # What the sign-in page takes. chat/start.sh only passes the chat's password when
-        # it is long enough; checked again all the same.
+        # What the sign-in page takes. chat/start.sh passes the chat's password as
+        # base64url, of any length; anything else is not used (it goes into nginx's config).
         COMFY_PASSWORD="$COMFY_TOKEN"; COMFY_PASSWORD_FROM="$COMFY_TOKEN_FROM"
-        if [[ "$COMFY_TOKEN_FROM" == "$COMFY_TOKEN_FILE" && -n "$COMFY_CHAT_TOKEN" ]] \
-                && valid_token "$COMFY_CHAT_TOKEN"; then
+        if [[ "$COMFY_TOKEN_FROM" == "$COMFY_TOKEN_FILE" \
+                && "$COMFY_CHAT_TOKEN" =~ ^[A-Za-z0-9_-]+$ ]]; then
             COMFY_PASSWORD="$COMFY_CHAT_TOKEN"; COMFY_PASSWORD_FROM="WEBUI_ADMIN_PASSWORD"
         fi
         unset -f valid_token
@@ -585,12 +588,18 @@ case "$COMFY_PASSWORD_FROM" in
     OPEN_BUTTON_TOKEN)    COMFY_LOGIN_HINT="Use Vast.ai's Open button, or type the instance's OPEN_BUTTON_TOKEN"
                           COMFY_LOGIN_ENCODE=plain ;;
     *)                    COMFY_LOGIN_HINT="Type the token from the pod's log (the line 'ComfyUI: open …?token=…'), or open that link"
-                          COMFY_LOGIN_ENCODE=plain ;;
+                          COMFY_LOGIN_ENCODE=plain
+        # In the chat image, say why the chat's password does not open it.
+        case "$COMFY_CHAT_NOTE" in
+            unresolved) COMFY_LOGIN_HINT="The chat's password does not open ComfyUI on this pod: WEBUI_ADMIN_PASSWORD names a Runpod secret that was not found. Fix the secret or its name and restart the pod, or open the link in the pod's Logs (the line 'ComfyUI: open …?token=…')" ;;
+            unreadable) COMFY_LOGIN_HINT="The chat's password does not open ComfyUI on this pod: the pod could not read WEBUI_ADMIN_PASSWORD. Open the link in the pod's Logs (the line 'ComfyUI: open …?token=…'), or type the token from it" ;;
+            missing)    COMFY_LOGIN_HINT="The template sets no WEBUI_ADMIN_PASSWORD, so ComfyUI has a token of its own: open the link in the pod's Logs (the line 'ComfyUI: open …?token=…'), or type the token from it. Set WEBUI_ADMIN_PASSWORD to use the chat's password here" ;;
+        esac ;;
 esac
 COMFY_LOGIN_PAGE=$(< /etc/nginx/comfy-auth/login.html) && [[ -n "$COMFY_LOGIN_PAGE" ]] \
     || { err "ComfyUI's sign-in page template is missing"; exit 1; }
-COMFY_LOGIN_PAGE=${COMFY_LOGIN_PAGE//__HINT__/$COMFY_LOGIN_HINT}
-COMFY_LOGIN_PAGE=${COMFY_LOGIN_PAGE//__ENCODE__/$COMFY_LOGIN_ENCODE}
+COMFY_LOGIN_PAGE=${COMFY_LOGIN_PAGE//__HINT__/"$COMFY_LOGIN_HINT"}
+COMFY_LOGIN_PAGE=${COMFY_LOGIN_PAGE//__ENCODE__/"$COMFY_LOGIN_ENCODE"}
 printf '%s\n' "$COMFY_LOGIN_PAGE" > /etc/nginx/comfy-auth/401.html.tmp \
     && chmod 644 /etc/nginx/comfy-auth/401.html.tmp \
     && mv -f /etc/nginx/comfy-auth/401.html.tmp /etc/nginx/comfy-auth/401.html \
