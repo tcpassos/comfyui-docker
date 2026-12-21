@@ -184,7 +184,8 @@ def _check_space(part: str, size: int) -> None:
     free = shutil.disk_usage(os.path.dirname(part) or ".").free
     if size - have > free:
         print(f"[fetch] not enough space for {os.path.basename(part)}: it needs "
-              f"{(size - have) / 1e9:.1f} GB more and {free / 1e9:.1f} GB are free",
+              f"{(size - have) / 1e9:.1f} GB more and {free / 1e9:.1f} GB are free in "
+              f"{os.path.dirname(part) or '.'}",
               file=sys.stderr, flush=True)
         sys.exit(NO_SPACE)
 
