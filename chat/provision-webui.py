@@ -103,14 +103,19 @@ context. It replaces the previous summary; the assistant continues from it.
 # tells it not to call tools: a tool call sends Open WebUI to a slower summary without
 # the prompt cache. tool_choice "none" is not used because llama-server then returns
 # such a call as text, which would become the summary. max_tokens is the hard cap behind
-# the prompt's word limit. With the preset's medium reasoning effort, the template
-# writes nothing about reasoning before the conversation, so the summary call still
-# reads the conversation from llama-server's cache. The Admin page (Settings >
-# Interface, System Model) shows only its known fields and "custom parameters", so
-# chat_template_kwargs goes there, where the user can see and change it; Open WebUI
-# decodes its JSON and sends it in the request's body.
+# the prompt's word limit. Reasoning is cut with a budget of 0 tokens (llama-server ends
+# it at once) rather than by switching thinking off: Qwen4's template opens with the
+# effort level ("Reasoning effort is set to low."), so thinking off would rewrite the
+# first tokens and the summary would read the whole conversation again instead of
+# taking it from llama-server's cache. Turned off with enable_thinking=false, as up to
+# 0.18, Qwen4's template even refuses the call next to the preset's effort level. The
+# Admin page (Settings > Interface, System Model) shows only its known fields and
+# "custom parameters", so the budget goes there, where the user can see and change it;
+# Open WebUI decodes its JSON and sends it in the request's body.
 SUMMARY_PARAMS = {"max_tokens": 1200,
-                  "custom_params": {"chat_template_kwargs": '{"enable_thinking": false}'}}
+                  "custom_params": {"reasoning_budget_tokens": "0"}}
+#: What SUMMARY_PARAMS set up to 0.18: taken out of a volume set up then.
+OLD_SUMMARY_CUSTOM = {"chat_template_kwargs": '{"enable_thinking": false}'}
 DEFAULT_ADMIN_EMAIL = "admin@arthouse.local"
 # The project was called easel until 0.7.0. A volume from before keeps its admin
 # account, and its tool server, models and state file are replaced by the new ones.
@@ -500,13 +505,21 @@ def set_summary_params(token: str, state: dict) -> None:
     """
     cfg = call("/api/v1/system_model/config", token=token)
     current = cfg.get("SYSTEM_MODEL_PARAMS") or {}
+    old_custom = current.get("custom_params") or {}
+    # Our switch from before 0.19 goes in any case, even where the user changed the
+    # rest: Qwen4's template refuses every summary call that carries it.
+    custom = {k: v for k, v in old_custom.items() if OLD_SUMMARY_CUSTOM.get(k) != v}
     saved = state.get("summary_params")
     if saved is not None and current != saved:
-        print("[webui] summary parameters were changed in Open WebUI, kept", flush=True)
-        return
-    wanted = {**current, **SUMMARY_PARAMS,
-              "custom_params": {**(current.get("custom_params") or {}),
-                                **SUMMARY_PARAMS["custom_params"]}}
+        if custom == old_custom:
+            print("[webui] summary parameters were changed in Open WebUI, kept", flush=True)
+            return
+        wanted = {**current, "custom_params": {**custom, **SUMMARY_PARAMS["custom_params"]}}
+        print("[webui] summary parameters were changed in Open WebUI, kept; the old "
+              "enable_thinking switch is replaced by reasoning_budget_tokens", flush=True)
+    else:
+        wanted = {**current, **SUMMARY_PARAMS,
+                  "custom_params": {**custom, **SUMMARY_PARAMS["custom_params"]}}
     if current != wanted:
         cfg["SYSTEM_MODEL_PARAMS"] = wanted
         call("/api/v1/system_model/config/update", cfg, token)

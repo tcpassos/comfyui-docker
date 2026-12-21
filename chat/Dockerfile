@@ -21,7 +21,8 @@ ARG BUILD_IMAGE=pytorch/pytorch:2.12.0-cuda13.0-cudnn9-devel
 
 # ----- llama-server, built against the same CUDA and OS as the base ----------
 FROM ${BUILD_IMAGE} AS llama
-ARG LLAMA_CPP_REF=v1.1.0
+# v1.2.0 is the first release that runs Qwen4-35B-A3B (the default preset).
+ARG LLAMA_CPP_REF=v1.2.0
 # 80 A100, 86 A40/A6000/30xx, 89 L40S/6000 Ada/40xx, 90 H100, 120 Blackwell
 ARG CUDA_ARCHS="80;86;89;90;120"
 # nvcc needs a few GB per job; raise on a build machine with more memory.
@@ -135,7 +136,7 @@ RUN grep -Eq '^ *(env .* )?python3 main\.py \\$' /usr/local/bin/comfy-entrypoint
     && bash -n /usr/local/bin/comfy-entrypoint
 
 # The image names no LLM and no image model. LLM_URL (and MMPROJ_URL, LLM_SHA256,
-# LLM_CTX, LLM_EXTRA_ARGS) come from the template or from a file in presets/; what
+# LLM_CTX, LLM_PARALLEL, LLM_EXTRA_ARGS) come from the template or from a file in presets/; what
 # ComfyUI installs comes from the config, as in the base image.
 ENV STACK_PORT=8080 \
     INSTALL_SAGE=true \

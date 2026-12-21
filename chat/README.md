@@ -23,13 +23,14 @@ On Runpod it is the template **ComfyUI One-Click Deploy + Chat**.
 |---|---|---|
 | `WEBUI_ADMIN_PASSWORD` | generated | The chat's password. Best set from a Runpod secret (`{{ RUNPOD_SECRET_<name> }}`): you choose it once, your browser's password manager fills it in, and there is nothing to look up on the pod. Without it a password is generated and saved in `/workspace/open-webui/admin-credentials.txt`. Only read on the first boot of a volume |
 | `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | The chat's login name |
-| `LLM_URL` | none, **required** | Direct link to the GGUF to serve. See `presets/` |
-| `LLM_SHA256` | — | Hash of that file. Empty = not checked |
+| `LLM_URL` | none, **required** | Direct link to the GGUF to serve. A model split in parts (`…-00001-of-00002.gguf`) lists every part, separated by spaces; llama-server opens the `-00001-` one. See `presets/` |
+| `LLM_SHA256` | — | Hash of that file, or one per part in the order of `LLM_URL`. Empty = not checked |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | — | Vision projector. Empty = no vision (the LLM cannot look at the previews) |
-| `LLM_CTX` | `32768` | Context size (the preset uses `98304`) |
+| `LLM_CTX` | `32768` | Context size of each conversation (the presets use `98304`) |
+| `LLM_PARALLEL` | `1` | Conversations llama-server answers at the same time, each with its own `LLM_CTX` (`-np`; the default preset uses `4`) |
 | `LLM_EXTRA_ARGS` | — | More `llama-server` flags, e.g. `--reasoning-budget 512` |
 
-`LLM_SHA256`, `MMPROJ_URL`, `MMPROJ_SHA256` and `LLM_EXTRA_ARGS` accept `none`, which
+`LLM_SHA256`, `MMPROJ_URL`, `MMPROJ_SHA256`, `LLM_EXTRA_ARGS` and `LLM_PARALLEL` accept `none`, which
 means empty. Runpod drops an override with an empty value, so `none` is how a pod drops
 the template's hash and projector when it sets another `LLM_URL`.
 
@@ -41,9 +42,11 @@ volume**), `HF_TOKEN`, `CIVITAI_TOKEN`, `PUBLIC_KEY`. See the [base README](../R
 The image is the runtime only. Two things are chosen outside it:
 
 - **The LLM** comes from the variables above. Without `LLM_URL` the pod stops at boot
-  with a message. The model the chat was validated with is in
-  [`presets/huihui-qwen3.8-27b-abliterated.env`](presets/huihui-qwen3.8-27b-abliterated.env);
-  the Runpod template carries the same values. `presets/index.json` lists the tested
+  with a message. The model the chat is validated with is in
+  [`presets/huihui-qwen4-35b-a3b-abliterated.env`](presets/huihui-qwen4-35b-a3b-abliterated.env);
+  the Runpod template carries the same values. The previous default,
+  [`presets/huihui-qwen3.8-27b-abliterated.env`](presets/huihui-qwen3.8-27b-abliterated.env),
+  is still tested: half the disk, about a third of the speed. `presets/index.json` lists the tested
   models for tools (comfyforge's "Chat model" picker reads it): label, disk and VRAM of
   each `.env` file, and which one the template carries. The values themselves live only
   in the `.env` files.
@@ -112,6 +115,23 @@ for them, so the image patches it (`patches/open-webui-progress.py`) to show eac
 as the grey status line under the reply, which goes away when the tool returns. The
 build fails if a new Open WebUI version no longer matches the patch.
 
+## Several conversations at once
+
+llama-server answers `LLM_PARALLEL` conversations in the same pass over the model
+(continuous batching), so two chats, or an agent and its subagents, write at the same
+time instead of queueing. Each gets its own `LLM_CTX` and its own cache
+(`--no-kv-unified`): the first message in each pays once for the ~30k tokens of
+instructions and tools, and the later ones reuse them. Measured on an A40 with the
+default preset (2026-12-21): ~80 tokens a second for one conversation, ~125 in all for
+four, 31 GB of VRAM with four contexts of 96k, and an image rendering at the same time
+lost no speed on either side. Open WebUI itself has no subagents: in it, the gain is
+chats that answer at the same time.
+
+Each chat can pick its reasoning effort in its controls (Advanced Params > Reasoning
+Effort). Open WebUI sends it as the API's `reasoning_effort` and llama-server hands it to
+the model's template; a level the template does not have comes back as an error that
+lists the ones it has (`off`, `low`, `high`, `xhigh` for Qwen4).
+
 ## Long conversations
 
 Open WebUI's context compaction is switched on: once a conversation comes within 24k
@@ -126,13 +146,14 @@ earlier default moves to the new one at the next boot.
 The summary has its own prompt (at most ~350 words, merging the previous summary,
 keeping generation ids, files, LoRAs, names and the user's decisions) and is written
 without reasoning and within 1,200 tokens, set as Open WebUI's System Model parameters
-(`max_tokens`, and the custom parameter `chat_template_kwargs` with
-`enable_thinking: false`; Admin > Settings > Interface). With
+(`max_tokens`, and the custom parameter `reasoning_budget_tokens` at `0`, which ends the
+reasoning at once and keeps the prompt as it was, so llama-server's cache still holds
+the conversation; Admin > Settings > Interface). With
 Open WebUI's default prompt and the chat's reasoning, each summary took minutes and
 rewrote the last one, growing every time.
 
-The preset caps the LLM's reasoning (`--reasoning-effort medium --reasoning-budget 8192`
-in `LLM_EXTRA_ARGS`) so that a reply fits in that room. llama-server has no context
+The presets cap the LLM's reasoning (`--reasoning-budget 8192` in `LLM_EXTRA_ARGS`)
+so that a reply fits in that room. llama-server has no context
 shift (off by default, and `--mmproj` does not allow it): a reply that reaches `LLM_CTX`
 stops mid-word, with no error in the chat.
 
@@ -152,13 +173,13 @@ Run it outside Runpod with the preset and a config:
 
 ```bash
 docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
-    --env-file chat/presets/huihui-qwen3.8-27b-abliterated.env \
+    --env-file chat/presets/huihui-qwen4-35b-a3b-abliterated.env \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/arthouse/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
     tcpassos/comfyui-cloud-chat:0.16.0
 ```
 
-Build args: `LLAMA_CPP_REF` (default `v1.1.0`), `CUDA_ARCHS` (default
+Build args: `LLAMA_CPP_REF` (default `v1.2.0`), `CUDA_ARCHS` (default
 `80;86;89;90;120`), `BUILD_JOBS` (default 4), `OPEN_WEBUI_VERSION` (default `0.14.0`),
 `BASE_IMAGE`. Each version is built on the base image tagged `latest` at the time; its
 CUDA is the base's.
@@ -183,7 +204,7 @@ Open `https://<pod id>-8080.proxy.runpod.net`, sign in, and ask for an image.
 ComfyUI is at `https://<pod id>-8188.proxy.runpod.net`: the first time, type the chat's
 password there (see "ComfyUI's token" below).
 
-First boot downloads the LLM (~18 GB with the preset, ~2 min with parallel ranges) and
+First boot downloads the LLM (~37 GB with the default preset, ~4 min with parallel ranges) and
 what the config lists (~5 GB for Anima, ~13 GB for Krea 2 with
 `krea2_turbo_nvfp4.safetensors`, ~19 GB for both), then loads the LLM. Until the chat can answer, port 8080 shows a page that says what
 is loading (the LLM download with its progress, the LLM loading on the GPU, the chat's
