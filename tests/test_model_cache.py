@@ -37,6 +37,17 @@ class CacheTest(unittest.TestCase):
             os.utime(p, (mtime, mtime))
         return p
 
+    def test_pending_counts_what_sparse_downloads_still_need(self):
+        scratch = Path(self.tmp.name) / "scratch" / "llm"
+        scratch.mkdir(parents=True)
+        c = mc.Cache(self.store, self.root, 0, scratch=scratch.parent)
+        with open(scratch / ".part", "wb") as f:
+            f.truncate(50 * 2 ** 20)          # set to its size, nothing written yet
+            f.write(os.urandom(2 ** 20))      # first piece arrived
+        self.assertGreaterEqual(c.pending(), 48 * 2 ** 20)
+        self.assertLessEqual(c.pending(), 50 * 2 ** 20)
+        self.assertEqual(mc.Cache(self.store, self.root, 0).pending(), 0)
+
     def test_copies_subfolders_only_and_skips_hidden(self):
         self.put("loras/a.safetensors", 100)
         self.put("diffusion_models/sub/b.safetensors", 200)

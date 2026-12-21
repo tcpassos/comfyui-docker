@@ -256,23 +256,24 @@ wait_http() {  # wait_http <url> <seconds>
 }
 
 # ----- 1. LLM -----------------------------------------------------------------
-if [[ "$LLM_LOCAL" == no ]]; then
-    [[ "$CHAT" == on ]] && say "no LLM on this pod (LLM_URL=none): set up the chat's provider in Open WebUI, Admin > Settings > Connections, then pick its model as the base of the 'arthouse' model (Workspace > Models)"
-    status llm ready
-else
 LLM_FILES=()
 for url in "${LLM_URLS[@]}"; do LLM_FILES+=("$MODELS/$(basename "${url%%\?*}")"); done
-# llama-server opens a split model by its first part, wherever it is in the list.
-LLM_FILE="${LLM_FILES[0]}"
-for f in "${LLM_FILES[@]}"; do
-    [[ "$f" =~ -00001-of-[0-9]{5}\.gguf$ ]] && { LLM_FILE="$f"; break; }
-done
 MMPROJ_FILE=""
-[[ -n "${MMPROJ_URL:-}" ]] && MMPROJ_FILE="$MODELS/$(basename "${MMPROJ_URL%%\?*}")"
+[[ "$LLM_LOCAL" == yes && -n "${MMPROJ_URL:-}" ]] && MMPROJ_FILE="$MODELS/$(basename "${MMPROJ_URL%%\?*}")"
 # A volume keeps the LLMs of earlier boots: the log names them, for when it runs short.
 for f in "$MODELS"/*.gguf; do
     [[ -f "$f" && " ${LLM_FILES[*]} $MMPROJ_FILE " != *" $f "* ]] || continue
     say "not used by this LLM, $(du -h "$f" | cut -f1): $f (delete it if the volume runs short)"
+done
+
+if [[ "$LLM_LOCAL" == no ]]; then
+    [[ "$CHAT" == on ]] && say "no LLM on this pod (LLM_URL=none): set up the chat's provider in Open WebUI, Admin > Settings > Connections, then pick its model as the base of the 'arthouse' model (Workspace > Models)"
+    status llm ready
+else
+# llama-server opens a split model by its first part, wherever it is in the list.
+LLM_FILE="${LLM_FILES[0]}"
+for f in "${LLM_FILES[@]}"; do
+    [[ "$f" =~ -00001-of-[0-9]{5}\.gguf$ ]] && { LLM_FILE="$f"; break; }
 done
 
 run_llm() {
