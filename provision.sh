@@ -217,6 +217,7 @@ download_model() {
 
     if [[ -s "$dest_dir/$fname" ]]; then
         ok "Already present: $fname (skip)"
+        _cache_priority "$dest_dir/$fname"
         return 0
     fi
 
@@ -255,8 +256,9 @@ download_model() {
         work_dir="$SCRATCH/downloads/$(realpath -m "$dest_dir" | md5sum | cut -c1-12)"
         mkdir -p "$work_dir"
         _fetch_file "$url" "$work_dir" "$fname" "$auth_header" || return $?
-        _publish "$work_dir" "$dest_dir" "$fname"
-        return $?
+        _publish "$work_dir" "$dest_dir" "$fname" || return $?
+        _cache_priority "$dest_dir/$fname"
+        return 0
     fi
     _fetch_file "$url" "$dest_dir" "$fname" "$auth_header"
 }
@@ -273,13 +275,41 @@ _on_object_store() {  # _on_object_store <dir>: inside MODELS_DIR, and that is a
     [[ "$dir/" == "$models/"* ]]
 }
 
+# The path of <file> inside MODELS_DIR, or nothing when it is not in there.
+_models_rel() {
+    local f models
+    f=$(realpath -m "$1"); models=$(realpath -m "${MODELS_DIR:-/nonexistent}")
+    [[ "$f" == "$models/"* ]] && printf '%s\n' "${f#"$models/"}"
+}
+
+# With comfy-model-cache on (see the entrypoint), list a model of the config so that
+# it is copied to the container's disk first.
+_cache_priority() {  # _cache_priority <file in MODELS_DIR>
+    [[ -n "${COMFY_MODEL_CACHE_DIR:-}" ]] || return 0
+    local rel; rel=$(_models_rel "$1") || return 0
+    [[ -n "$rel" ]] && printf '%s\n' "$rel" >> "$COMFY_MODEL_CACHE_DIR/.priority"
+    return 0
+}
+
+# A download just copied to the object store: with comfy-model-cache on, it becomes
+# the local copy (a rename on the same disk) instead of being deleted.
+_keep_copy() {  # _keep_copy <downloaded file> <its place in MODELS_DIR>
+    local rel
+    if [[ -n "${COMFY_MODEL_CACHE_DIR:-}" ]] && rel=$(_models_rel "$2") && [[ -n "$rel" ]] \
+        && command -v comfy-model-cache >/dev/null; then
+        comfy-model-cache adopt "$1" "$rel" || rm -f "$1"
+    else
+        rm -f "$1"
+    fi
+}
+
 # Copy a whole file from the container's disk into its folder on the object store:
 # under a hidden name first, which ComfyUI does not list, then renamed.
 _publish() {  # _publish <from dir> <to dir> <name>
     local from="$1" to="$2" fname="$3"
     log "Copying $fname to $to"
     if cp "$from/$fname" "$to/.$fname.part" && mv -f "$to/.$fname.part" "$to/$fname"; then
-        rm -f "$from/$fname"
+        _keep_copy "$from/$fname" "$to/$fname"
         return 0
     fi
     warn "Could not copy $fname to $to"
