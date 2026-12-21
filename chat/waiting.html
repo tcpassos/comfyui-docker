@@ -52,9 +52,11 @@ const T = pt ? {
   of: "de",
   failedTitle: "O chat não conseguiu iniciar",
   failedHint: "Os detalhes estão em /workspace/logs/ no pod. Reiniciar o pod costuma resolver falhas de download.",
+  spaceHint: "O log do pod (em /workspace/logs/) lista os modelos que este chat não usa mais. Apague-os, ou aumente o volume, e reinicie o pod.",
   ephemeralData: "Este pod não tem um volume para os dados: os chats e a galeria se perdem quando ele parar. Para guardá-los, adicione um network volume ao criar o pod.",
   reasons: {
     download: "O download do modelo de linguagem falhou.",
+    space: "Não há espaço no volume para o modelo de linguagem.",
     "llm-crash": "O modelo de linguagem fecha ao iniciar. Pode faltar memória na GPU, ou o arquivo não é um modelo válido.",
     webui: "O Open WebUI não abriu.",
     setup: "A configuração do Open WebUI falhou.",
@@ -71,9 +73,11 @@ const T = pt ? {
   of: "of",
   failedTitle: "The chat could not start",
   failedHint: "The details are in /workspace/logs/ on the pod. Restarting the pod usually fixes a failed download.",
+  spaceHint: "The pod's log (in /workspace/logs/) lists the models this chat no longer uses. Delete them, or make the volume bigger, and restart the pod.",
   ephemeralData: "This pod has no volume for its data: chats and the gallery are lost when it stops. To keep them, add a network volume when you deploy the pod.",
   reasons: {
     download: "The language model download failed.",
+    space: "The volume has no room for the language model.",
     "llm-crash": "The language model closes as it starts. The GPU may be short of memory, or the file is not a valid model.",
     webui: "Open WebUI did not start.",
     setup: "The Open WebUI setup failed.",
@@ -121,7 +125,7 @@ async function tick() {
   const failed = [llm, chat].find(s => s.phase === "failed");
   $("box").classList.toggle("failed", !!failed);
   $("title").textContent = failed ? T.failedTitle : T.title;
-  $("hint").textContent = failed ? T.failedHint : T.hint;
+  $("hint").textContent = !failed ? T.hint : failed.reason === "space" ? T.spaceHint : T.failedHint;
   if (failed) {
     show(T.reasons[failed.reason] || "");
   } else if (llm.phase === "download" && fetchState.verifying) {

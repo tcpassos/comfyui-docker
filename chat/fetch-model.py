@@ -171,6 +171,9 @@ def _fetch_range(url: str, part: str, start: int, end: int,
     return pos, "" if pos == end + 1 else "the connection closed early"
 
 
+#: Exit status when the disk cannot hold the file, so the caller can say so.
+NO_SPACE = 3
+
 def _check_space(part: str, size: int) -> None:
     """Fail now, with the numbers, when the disk cannot hold the file: the pieces go into
     a sparse file, so a full disk would otherwise show only partway through."""
@@ -179,8 +182,10 @@ def _check_space(part: str, size: int) -> None:
         have = os.stat(part).st_blocks * 512   # what an earlier attempt already wrote
     free = shutil.disk_usage(os.path.dirname(part) or ".").free
     if size - have > free:
-        raise SystemExit(f"not enough space for {os.path.basename(part)}: it needs "
-                         f"{(size - have) / 1e9:.1f} GB more and {free / 1e9:.1f} GB are free")
+        print(f"[fetch] not enough space for {os.path.basename(part)}: it needs "
+              f"{(size - have) / 1e9:.1f} GB more and {free / 1e9:.1f} GB are free",
+              file=sys.stderr, flush=True)
+        sys.exit(NO_SPACE)
 
 
 def main() -> None:
