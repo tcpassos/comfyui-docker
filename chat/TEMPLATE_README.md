@@ -260,7 +260,7 @@ at the same version as `ARTHOUSE_REF`.
 From 0.19.0 the template's LLM is Qwen4-35B-A3B (~37 GB). A volume that already ran the
 template keeps the earlier model, Qwen3.8 27B (~18 GB): on a 60 GB volume both do not fit
 next to Anima, and the download of the new one stops with a message about the space. The
-boot log lists each model the LLM no longer uses with its path: delete it (or make the
+pod's Logs list each model the LLM no longer uses with its path: delete it (or make the
 volume bigger) and restart the pod. To stay on the earlier model, set the variables of
 `presets/huihui-qwen3.8-27b-abliterated.env` on the pod instead.
 

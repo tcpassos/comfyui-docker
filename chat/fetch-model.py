@@ -20,6 +20,7 @@ together there and then copied to <dest> whole.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -233,9 +234,13 @@ def main() -> None:
         staged = dest + ".part"
         try:
             shutil.copyfile(part, staged)
-        except BaseException:
+        except BaseException as exc:
             with contextlib.suppress(OSError):
                 os.remove(staged)
+            if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+                print(f"[fetch] not enough space for {os.path.basename(dest)} in "
+                      f"{os.path.dirname(dest)}", file=sys.stderr, flush=True)
+                sys.exit(NO_SPACE)
             raise
         os.remove(part)
         part = staged

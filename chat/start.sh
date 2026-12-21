@@ -299,7 +299,8 @@ export LLM_FILE MMPROJ_FILE LLM_ALIAS LLM_PARALLEL
     [[ -n "$COMFY_MODELS_OBJECT_STORE" ]] && export FETCH_SCRATCH_DIR="$COMFY_SCRATCH_DIR/llm"
     fetch_failed() {  # fetch_failed <what> <exit status of arthouse-fetch-model>
         if (( $2 == 3 )); then   # the volume cannot hold it
-            say "no room on the volume for the $1, see $LOGS/fetch.log; the models this LLM no longer uses are listed above"
+            say "no room for the $1: $(tail -n 1 "$LOGS/fetch.log")"
+            say "the models this LLM no longer uses are listed above"
             status llm failed space
         else
             say "$1 download failed, see $LOGS/fetch.log"
