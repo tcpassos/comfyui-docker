@@ -145,7 +145,7 @@ and being restarted.
 
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.16.0 chat
+docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.18.1 chat
 ```
 
 Run it outside Runpod with the preset and a config:
@@ -155,7 +155,7 @@ docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
     --env-file chat/presets/huihui-qwen3.8-27b-abliterated.env \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/arthouse/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
-    tcpassos/comfyui-cloud-chat:0.16.0
+    tcpassos/comfyui-cloud-chat:0.18.1
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.1.0`), `CUDA_ARCHS` (default
@@ -286,5 +286,8 @@ in any data center and is free up to 100 GB: attach it together with a small net
 volume, and the pod finds it on its own and keeps the models there
 (`/workspace/models` becomes a link to `/workspace-global/models`). Chats, gallery and
 settings stay on the network volume. A global volume alone also works, but then those
-are lost when the pod stops, and the waiting page says so. See
+are lost when the pod stops, and the waiting page says so. The first render with each
+model after a boot is slower there (a few minutes for a video model: ComfyUI reads the
+weights from the global volume as it needs them, at about 13 MB/s when tested);
+the next ones come from memory. See
 [Storage](../README.md#storage-models-and-data) in the base README.
