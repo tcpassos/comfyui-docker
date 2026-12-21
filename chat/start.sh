@@ -116,9 +116,36 @@ fi
 # "none" clears a variable. A template cannot be overridden with an empty value
 # (Runpod drops it), so a pod that swaps the LLM needs a way to drop the template's
 # hash and vision projector, which belong to the template's own model.
-for var in LLM_SHA256 MMPROJ_URL MMPROJ_SHA256 LLM_EXTRA_ARGS; do
+for var in LLM_SHA256 MMPROJ_URL MMPROJ_SHA256 LLM_EXTRA_ARGS LLM_PARALLEL; do
     [[ "${!var:-}" == "none" ]] && export "$var="
 done
+
+# A model split in parts (name-00001-of-00002.gguf ...) is listed part by part in
+# LLM_URL, separated by spaces, and LLM_SHA256 then holds one hash per part in the same
+# order. The parts land side by side; llama-server is given the first and finds the rest.
+read -ra LLM_URLS <<< "$LLM_URL"
+read -ra LLM_SHAS <<< "${LLM_SHA256:-}"
+if (( ${#LLM_URLS[@]} == 0 )); then
+    say "LLM_URL holds no link. Set it to the direct link of a .gguf file."
+    exit 1
+fi
+if (( ${#LLM_SHAS[@]} && ${#LLM_SHAS[@]} != ${#LLM_URLS[@]} )); then
+    say "LLM_SHA256 holds ${#LLM_SHAS[@]} hashes for ${#LLM_URLS[@]} files in LLM_URL: give one"
+    say "per file, in the same order, or set it to none."
+    exit 1
+fi
+# LLM_CTX is the context of each conversation, LLM_PARALLEL how many the LLM answers at
+# the same time.
+LLM_CTX="${LLM_CTX:-}" LLM_PARALLEL="${LLM_PARALLEL:-}"
+LLM_CTX="${LLM_CTX//[[:space:]]/}" LLM_PARALLEL="${LLM_PARALLEL//[[:space:]]/}"
+LLM_CTX="${LLM_CTX:-32768}" LLM_PARALLEL="${LLM_PARALLEL:-1}"
+for var in LLM_CTX LLM_PARALLEL; do
+    if ! [[ "${!var}" =~ ^[1-9][0-9]{0,8}$ ]]; then
+        say "$var must be a whole number of 1 or more, not '${!var}'."
+        exit 1
+    fi
+done
+export LLM_CTX LLM_PARALLEL
 
 # ----- Secrets that must survive a restart: generated once, kept on the volume --
 secret() {  # secret <file> -> prints the value, creating it on first use
@@ -154,20 +181,36 @@ wait_http() {  # wait_http <url> <seconds>
 }
 
 # ----- 1. LLM -----------------------------------------------------------------
-LLM_FILE="$MODELS/$(basename "${LLM_URL%%\?*}")"
+LLM_FILES=()
+for url in "${LLM_URLS[@]}"; do LLM_FILES+=("$MODELS/$(basename "${url%%\?*}")"); done
+# llama-server opens a split model by its first part, wherever it is in the list.
+LLM_FILE="${LLM_FILES[0]}"
+for f in "${LLM_FILES[@]}"; do
+    [[ "$f" =~ -00001-of-[0-9]{5}\.gguf$ ]] && { LLM_FILE="$f"; break; }
+done
 MMPROJ_FILE=""
 [[ -n "${MMPROJ_URL:-}" ]] && MMPROJ_FILE="$MODELS/$(basename "${MMPROJ_URL%%\?*}")"
+# A volume keeps the LLMs of earlier boots: the log names them, for when it runs short.
+for f in "$MODELS"/*.gguf; do
+    [[ -f "$f" && " ${LLM_FILES[*]} $MMPROJ_FILE " != *" $f "* ]] || continue
+    say "not used by this LLM, $(du -h "$f" | cut -f1): $f (delete it if the volume runs short)"
+done
 
 run_llm() {
+    # -c is the context of all the conversations together: llama-server splits it evenly.
     local args=(-m "$LLM_FILE" --alias "$LLM_ALIAS" --jinja -ngl 99 -fa on
-                -c "${LLM_CTX:-32768}" -np 1 --host 127.0.0.1 --port 8000 --metrics)
+                -c $(( LLM_CTX * LLM_PARALLEL )) -np "$LLM_PARALLEL"
+                --host 127.0.0.1 --port 8000 --metrics)
+    # A cache of its own per conversation: a shared one gains nothing here, and in
+    # llama.cpp v1.2.0 it breaks multi-token prediction with more than one (#30368).
+    (( LLM_PARALLEL > 1 )) && args+=(--no-kv-unified)
     [[ -n "$MMPROJ_FILE" ]] && args+=(--mmproj "$MMPROJ_FILE")
     # shellcheck disable=SC2206
     [[ -n "${LLM_EXTRA_ARGS:-}" ]] && args+=(${LLM_EXTRA_ARGS})
     exec llama-server "${args[@]}"
 }
 export -f run_llm
-export LLM_FILE MMPROJ_FILE LLM_ALIAS
+export LLM_FILE MMPROJ_FILE LLM_ALIAS LLM_PARALLEL
 
 (
     say "fetching the LLM into $MODELS"
@@ -178,8 +221,10 @@ export LLM_FILE MMPROJ_FILE LLM_ALIAS
         arthouse-fetch-model "$MMPROJ_URL" "$MMPROJ_FILE" "${MMPROJ_SHA256:-}" >> "$LOGS/fetch.log" 2>&1 \
             || { say "mmproj download failed, see $LOGS/fetch.log"; status llm failed download; exit 1; }
     fi
-    arthouse-fetch-model "$LLM_URL" "$LLM_FILE" "${LLM_SHA256:-}" >> "$LOGS/fetch.log" 2>&1 \
-        || { say "LLM download failed, see $LOGS/fetch.log"; status llm failed download; exit 1; }
+    for i in "${!LLM_URLS[@]}"; do
+        arthouse-fetch-model "${LLM_URLS[$i]}" "${LLM_FILES[$i]}" "${LLM_SHAS[$i]:-}" >> "$LOGS/fetch.log" 2>&1 \
+            || { say "LLM download failed, see $LOGS/fetch.log"; status llm failed download; exit 1; }
+    done
     say "starting llama-server"
     status llm loading
     # Exits of llama-server from this boot on: three in a row tell the page it fails.

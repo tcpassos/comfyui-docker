@@ -1,15 +1,24 @@
 {
   "schemaVersion": 1,
-  "template_default": "huihui-qwen3.8-27b-abliterated",
+  "template_default": "huihui-qwen4-35b-a3b-abliterated",
   "presets": [
+    {
+      "id": "huihui-qwen4-35b-a3b-abliterated",
+      "file": "huihui-qwen4-35b-a3b-abliterated.env",
+      "label": "Huihui Qwen4 35B-A3B (Q4, vision)",
+      "note": "Abliterated: its refusals depend on the chat's instructions only. Answers 4 conversations at once.",
+      "disk_gb": 37.1,
+      "vram_gb": 31,
+      "tested_on": "A40 (48 GB), 2026-12-21"
+    },
     {
       "id": "huihui-qwen3.8-27b-abliterated",
       "file": "huihui-qwen3.8-27b-abliterated.env",
       "label": "Huihui Qwen3.8 27B (Q4, vision)",
-      "note": "Abliterated: its refusals depend on the chat's instructions only.",
+      "note": "Abliterated: its refusals depend on the chat's instructions only. Slower; answers 2 conversations at once.",
       "disk_gb": 18.3,
-      "vram_gb": 21,
-      "tested_on": "A40 (48 GB), 2026-12-01"
+      "vram_gb": 25,
+      "tested_on": "A40 (48 GB), 2026-12-21"
     }
   ]
 }

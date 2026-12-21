@@ -18,7 +18,7 @@ Image: `tcpassos/comfyui-cloud-chat:0.18.1`, built on `tcpassos/comfyui-cloud`.
 
 1. Choose the chat password in `WEBUI_ADMIN_PASSWORD`.
 2. **Deploy** on a 48 GB GPU (see below).
-3. Wait ~5–6 minutes on the first boot (the LLM and the image model download).
+3. Wait ~7–8 minutes on the first boot (the LLM and the image model download).
 4. Open `https://<pod id>-8080.proxy.runpod.net` and sign in with `admin@arthouse.local` and
    the password you chose. If the assistant is still loading, the page shows what is left
    and opens the chat on its own when it is ready.
@@ -49,14 +49,16 @@ Image: `tcpassos/comfyui-cloud-chat:0.18.1`, built on `tcpassos/comfyui-cloud`.
 |---|---|
 | **Recommended (48 GB)** | A40, RTX A6000, L40, L40S, RTX 6000 Ada, RTX PRO 5000 |
 | Work, but expensive for this | A100 80 GB, H100, RTX PRO 6000 |
-| At the limit, not tested | RTX 5090 (32 GB) |
+| Not tested | RTX 5090 (32 GB): the default LLM alone takes ~31 GB; the 27B preset may fit |
 | Not enough for the default LLM | cards with 24 GB or less |
 | Not supported | V100, RTX 20xx, T4 |
 
-Needs CUDA 13.0 or newer on the host. Measured on an A40: ~20 GB of VRAM for the LLM
-with a 64k context (~21 GB with the 96k it now uses), up to ~5 GB for ComfyUI with the
-image models and 17-24 GB with the video models (Wan 2.2, LTX 2.5),
-~29 tokens/s. Both fit a 48 GB card together.
+Needs CUDA 13.0 or newer on the host. Measured on an A40 (2026-12-21): ~26 GB of VRAM
+for the default LLM with one 96k context and ~31 GB with its four, ~80 tokens/s, and up
+to ~5 GB for ComfyUI with the image models: both fit a 48 GB card together, and an image
+renders as fast while the LLM writes. The video models (Wan 2.2, LTX 2.5) take 17-24 GB
+and were not measured next to this LLM: for video on a 48 GB card, the 27B preset
+(~21 GB with one conversation, ~25 GB with its two) leaves more room.
 
 ## Ports
 
@@ -83,11 +85,12 @@ fills in.
 |---|---|---|
 | `WEBUI_ADMIN_PASSWORD` | empty | Chat password, and ComfyUI's too when `COMFYUI_TOKEN` is empty. Use a secret: `{{ RUNPOD_SECRET_<name> }}`; you choose the password once and the browser's password manager fills it in. If empty, a password is generated and saved to `/workspace/open-webui/admin-credentials.txt`. Only applies on the first boot of a new volume |
 | `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | Chat login name |
-| `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Direct link to the `.gguf` on Hugging Face. **Required**: without it the pod does not start |
-| `LLM_SHA256` | hash of that model | Checks the file. **When you change `LLM_URL`, change it too or set `none`** |
+| `LLM_URL` | Huihui-Qwen4-35B-A3B-abliterated UD-Q4_K_XL (two parts) | Direct link to the `.gguf` on Hugging Face. A model split in parts lists every part, separated by spaces. **Required**: without it the pod does not start |
+| `LLM_SHA256` | hashes of those parts | Checks the files, one hash per file of `LLM_URL`, in the same order. **When you change `LLM_URL`, change it too or set `none`** |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | projector from the same repository | Vision: without it the LLM cannot see the previews |
-| `LLM_CTX` | `98304` | Context size |
-| `LLM_EXTRA_ARGS` | `--no-reasoning-preserve --reasoning-effort medium --reasoning-budget 8192 -ctk q8_0 -ctv q8_0` | Extra llama-server flags. Reasoning is capped at 8k tokens per reply, so the reply fits in the context that is left |
+| `LLM_CTX` | `98304` | Context size of each conversation |
+| `LLM_PARALLEL` | `4` | Conversations the LLM answers at the same time (two chats, or an agent and its subagents), each with its own `LLM_CTX`. More means more VRAM for the context. `none` or empty: one |
+| `LLM_EXTRA_ARGS` | `-ot per_layer_token_embd=CPU --reasoning-effort low --reasoning-budget 8192 --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 -ctk q8_0 -ctv q8_0` | Extra llama-server flags. The model's n-gram table stays in the pod's RAM, and reasoning is capped at 8k tokens per reply, so the reply fits in the context that is left |
 | `COMFYUI_TOKEN` | empty | Token for port 8188, in place of the chat's password. Use a secret (at least 20 characters from `A-Z a-z 0-9 _ -`). If empty, the pod generates one, keeps it in `/workspace/.comfyui-token` and prints the link in the Logs |
 | `COMFYUI_AUTH_MODE` | `token` | `off` removes the token: anyone with the address can use ComfyUI and run code on the pod |
 | `CONFIG_URL` | Anima config | Everything ComfyUI installs: models, LoRAs and nodes (see below). **Required** on a new volume |
@@ -100,12 +103,27 @@ model comes from the config.
 ### Changing the LLM
 
 The model has to be a GGUF, support tool calling in its chat template and fit in ~42 GB
-together with the context. Change `LLM_URL` and `MMPROJ_URL`, and set `LLM_SHA256` to
-`none` (or to the new model's hash). Without a vision projector, set `MMPROJ_URL` to
-`none`. The `none` value exists because Runpod ignores an empty override. Check
-`LLM_EXTRA_ARGS` too: `--reasoning-effort medium` only works with models whose template
-accepts that level; for the others, remove the flag. Every new model needs testing: its
+together with the context of all its conversations. Change `LLM_URL` and `MMPROJ_URL`,
+and set `LLM_SHA256` to `none` (or to the new model's hash). Without a vision projector,
+set `MMPROJ_URL` to `none`. The `none` value exists because Runpod ignores an empty
+override. Check `LLM_EXTRA_ARGS` and `LLM_PARALLEL` too: `--reasoning-effort low` only
+works with models whose template accepts that level, the sampling values are Qwen's, and
+a dense model needs far more VRAM per conversation. Every new model needs testing: its
 behavior, refusals included, changes from one model to the next.
+
+The tested models are in [`presets/`](https://github.com/tcpassos/comfyui-docker/tree/master/chat/presets).
+The one the stack used until December 2026, Huihui Qwen3.8 27B, is still there: smaller
+(18 GB) but about three times slower, with two conversations at once.
+
+### Reasoning effort
+
+The template sets the default (`--reasoning-effort low`). Each chat can choose its own in
+the chat's controls (Advanced Params > Reasoning Effort): `off`, `low`, `high` or `xhigh`
+for the default LLM (`none` means `off`; the field also suggests `medium` and `minimal`,
+which this model does not have, and the chat then answers with an error that lists the
+levels). The first reply after a change reads the whole conversation again (15-30 s),
+because the level is part of the instructions. Reasoning stays capped at 8k tokens per
+reply at any level.
 
 ### Civitai search
 

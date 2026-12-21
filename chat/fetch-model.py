@@ -171,6 +171,18 @@ def _fetch_range(url: str, part: str, start: int, end: int,
     return pos, "" if pos == end + 1 else "the connection closed early"
 
 
+def _check_space(part: str, size: int) -> None:
+    """Fail now, with the numbers, when the disk cannot hold the file: the pieces go into
+    a sparse file, so a full disk would otherwise show only partway through."""
+    have = 0
+    with contextlib.suppress(OSError):
+        have = os.stat(part).st_blocks * 512   # what an earlier attempt already wrote
+    free = shutil.disk_usage(os.path.dirname(part) or ".").free
+    if size - have > free:
+        raise SystemExit(f"not enough space for {os.path.basename(part)}: it needs "
+                         f"{(size - have) / 1e9:.1f} GB more and {free / 1e9:.1f} GB are free")
+
+
 def main() -> None:
     global _progress
     if len(sys.argv) < 3:
@@ -196,6 +208,7 @@ def main() -> None:
         part = os.path.join(scratch, os.path.basename(dest) + ".part")
     else:
         part = dest + ".part"
+    _check_space(part, size)
     print(f"[fetch] {url} -> {dest} ({size / 1e9:.1f} GB, {THREADS} connections)", flush=True)
     _progress.start(size)
     try:
