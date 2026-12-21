@@ -341,7 +341,7 @@ def register_servers(token: str, integrations: list[dict], state: dict) -> None:
         "info": {"id": "arthouse", "name": "arthouse"},
     }]
     if DANBOORU_TOKEN:
-        # Danbooru tag tools and character lookups, filtered to appearance and clothing.
+        # Danbooru tag tools and character lookups.
         servers.append({
             "url": DANBOORU_MCP, "path": "", "type": "mcp",
             "auth_type": "bearer", "key": DANBOORU_TOKEN,

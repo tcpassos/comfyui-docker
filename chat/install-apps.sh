@@ -23,8 +23,10 @@ say() { echo "[install] $*"; }
 resolve() {  # resolve <repo url> <ref> -> commit sha (empty when offline)
     local repo="$1" ref="$2"
     if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then echo "$ref"; return; fi
-    git ls-remote "$repo" "$ref" "refs/heads/$ref" "refs/tags/$ref" 2>/dev/null \
-        | awk 'NR==1 {print $1}'
+    # An annotated tag is listed twice: the tag object, then the commit it points to
+    # (`^{}`). Take the commit; a branch or a lightweight tag has only the one line.
+    git ls-remote "$repo" "refs/heads/$ref" "refs/tags/$ref" "refs/tags/$ref^{}" 2>/dev/null \
+        | awk '$2 ~ /\^\{\}$/ {peeled = $1} NR == 1 {first = $1} END {print peeled ? peeled : first}'
 }
 
 installed() { cat "$1/.installed-commit" 2>/dev/null || true; }
@@ -58,8 +60,8 @@ install_arthouse() {
 
 install_danbooru() {
     local dir="$APPS/mcp-danbooru"
-    local repo="${DANBOORU_REPO:-https://github.com/tcpassos/mcp-danbooru-characters}"
-    local ref="${DANBOORU_REF:-master}" sha
+    local repo="${DANBOORU_REPO:-https://github.com/tcpassos/mcp-danbooru}"
+    local ref="${DANBOORU_REF:-v0.2.0}" sha
     sha="$(resolve "$repo" "$ref")"
     if [[ -z "$sha" ]]; then
         [[ -n "$(installed "$dir")" ]] && { say "danbooru: offline, keeping $(installed "$dir")"; return; }
@@ -69,7 +71,8 @@ install_danbooru() {
     say "danbooru: installing $ref ($sha)"
     rm -rf "$dir"
     uv venv -q "$dir" --python 3.12
-    uv pip install -q --python "$dir/bin/python" "mcp-danbooru-characters @ git+${repo}@${sha}"
+    # no package name: it changed with the repository's (mcp-danbooru-characters until 0.2.0)
+    uv pip install -q --python "$dir/bin/python" "git+${repo}@${sha}"
     # the embedding model for suggest_tags, into the volume, once
     "$dir/bin/python" -c "from mcp_danbooru.tag_search import warm; warm()"
     echo "$sha" > "$dir/.installed-commit"
