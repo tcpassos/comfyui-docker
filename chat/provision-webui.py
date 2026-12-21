@@ -29,6 +29,7 @@ import secrets
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 BASE = os.environ.get("OWUI_INTERNAL_URL", "http://127.0.0.1:3000")
@@ -456,7 +457,18 @@ def upsert_model(token: str, integrations: list[dict], state: dict) -> None:
                  "skillIds": skill_ids, "builtinTools": builtin,
                  "capabilities": caps})
     params.update({"system": system, "function_calling": "native"})
-    model = {"id": "arthouse", "name": "arthouse", "base_model_id": LLM_ID, "meta": meta,
+    # The LLM under the model: the pod's own, unless the person picked another one in
+    # Open WebUI (a provider of their own, LLM_URL=none), which stays picked. Reset by
+    # choosing the pod's LLM again.
+    base = LLM_ID
+    picked = old.get("base_model_id")
+    ours = {LLM_ID, state.get("pod_llm"), f"{OLD_NAME}-llm"}
+    if picked and picked not in ours:
+        base = picked
+        print(f"[webui] the 'arthouse' model keeps the LLM picked in Open WebUI: {picked}",
+              flush=True)
+    state["pod_llm"] = LLM_ID
+    model = {"id": "arthouse", "name": "arthouse", "base_model_id": base, "meta": meta,
              "params": params, "access_control": None, "is_active": True}
     if old:
         call("/api/v1/models/model/update?id=arthouse", model, token)
@@ -528,6 +540,37 @@ def set_summary_params(token: str, state: dict) -> None:
           f"{SUMMARY_PARAMS['max_tokens']} tokens", flush=True)
 
 
+POD_LLM_URL = "http://127.0.0.1:8000/v1"
+
+
+def ensure_pod_llm(token: str) -> None:
+    """With the LLM on the pod, its connection must be in Open WebUI's list. Open WebUI
+    reads OPENAI_API_BASE_URL only until the list is saved in its database, so a volume
+    that ran with LLM_URL=none and a provider of its own would never see the pod's LLM
+    again. Added beside the person's connections, never in place of them. The answer
+    holds the keys, so nothing of it is printed."""
+    if os.environ.get("LLM_LOCAL", "yes") != "yes":
+        return
+    try:
+        cfg = call("/openai/config", token=token) or {}
+        urls = list(cfg.get("OPENAI_API_BASE_URLS") or [])
+        if POD_LLM_URL in urls and cfg.get("ENABLE_OPENAI_API"):
+            return
+        keys = list(cfg.get("OPENAI_API_KEYS") or [])
+        keys += [""] * (len(urls) - len(keys))
+        if POD_LLM_URL not in urls:
+            urls.append(POD_LLM_URL)
+            keys.append("none")
+        call("/openai/config/update", {
+            "ENABLE_OPENAI_API": True, "OPENAI_API_BASE_URLS": urls,
+            "OPENAI_API_KEYS": keys[:len(urls)],
+            "OPENAI_API_CONFIGS": cfg.get("OPENAI_API_CONFIGS") or {}}, token)
+        print("[webui] connection to the pod's LLM added", flush=True)
+    except urllib.error.HTTPError as exc:
+        warn(f"could not check the connection to the pod's LLM ({exc.code}); "
+             "add http://127.0.0.1:8000/v1 in Admin > Settings > Connections if it is missing")
+
+
 def hide_base_model(token: str) -> None:
     """Hide the bare LLM from the model list: without arthouse's tools it cannot draw."""
     entry = {"id": LLM_ID, "name": LLM_ID, "base_model_id": None,
@@ -577,6 +620,7 @@ def main() -> None:
         return
     close_signup(token)
     state, integrations = load_state(), load_integrations()
+    ensure_pod_llm(token)
     register_servers(token, integrations, state)
     upsert_skills(token, integrations)
     upsert_model(token, integrations, state)
@@ -593,4 +637,5 @@ if __name__ == "__main__":
     try:
         main()
     except urllib.error.HTTPError as exc:
-        sys.exit(f"[webui] {exc.code} {exc.url}: {exc.read()[:300]!r}")
+        # The path only: an answer can carry keys, a query string a token.
+        sys.exit(f"[webui] {exc.code} on {urllib.parse.urlsplit(exc.url).path}")

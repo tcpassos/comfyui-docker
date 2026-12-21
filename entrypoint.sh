@@ -51,7 +51,7 @@ COMFY_AUTH_MODE="${COMFYUI_AUTH_MODE:-token}"
 # of the environment of everything this script starts.
 COMFY_CHAT_TOKEN="${COMFYUI_CHAT_TOKEN:-}"; unset COMFYUI_CHAT_TOKEN
 # Also from chat/start.sh: why the chat's password is not used here, when it is not
-# (unresolved, unreadable, missing), for the sign-in page to say.
+# (unresolved, unreadable, missing, chat-off), for the sign-in page to say.
 COMFY_CHAT_NOTE="${COMFYUI_CHAT_PASSWORD_NOTE:-}"; unset COMFYUI_CHAT_PASSWORD_NOTE
 COMFY_TOKEN_FILE="${WORKSPACE}/.comfyui-token"
 case "$COMFY_AUTH_MODE" in
@@ -593,6 +593,7 @@ case "$COMFY_PASSWORD_FROM" in
         case "$COMFY_CHAT_NOTE" in
             unresolved) COMFY_LOGIN_HINT="The chat's password does not open ComfyUI on this pod: WEBUI_ADMIN_PASSWORD names a Runpod secret that was not found. Fix the secret or its name and restart the pod, or open the link in the pod's Logs (the line 'ComfyUI: open …?token=…')" ;;
             unreadable) COMFY_LOGIN_HINT="The chat's password does not open ComfyUI on this pod: the pod could not read WEBUI_ADMIN_PASSWORD. Open the link in the pod's Logs (the line 'ComfyUI: open …?token=…'), or type the token from it" ;;
+            chat-off)   COMFY_LOGIN_HINT="This pod runs without the chat (CHAT=off), so the chat's password does not open ComfyUI: open the link in the pod's Logs (the line 'ComfyUI: open …?token=…'), type the token from it, or set COMFYUI_TOKEN" ;;
             missing)    COMFY_LOGIN_HINT="The template sets no WEBUI_ADMIN_PASSWORD, so ComfyUI has a token of its own: open the link in the pod's Logs (the line 'ComfyUI: open …?token=…'), or type the token from it. Set WEBUI_ADMIN_PASSWORD to use the chat's password here" ;;
         esac ;;
 esac

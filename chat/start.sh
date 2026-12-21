@@ -7,6 +7,15 @@
 #       public port; until then that port shows a page that says what is loading
 #  and hands the foreground to the comfyui-cloud entrypoint (ComfyUI + nginx).
 #  Each background service restarts if it dies. Logs: /workspace/logs/.
+#
+#  The parts it starts are chosen by the template:
+#    LLM_URL=none       no LLM on the pod: Open WebUI talks to a provider set up in its
+#                       own Admin > Settings > Connections (an API, another machine)
+#    CHAT=off           no chat and no LLM: ComfyUI and arthouse only, for an MCP client
+#                       elsewhere; needs ARTHOUSE_HTTP_TOKEN
+#    ARTHOUSE_HTTP_TOKEN  given by the template (a Runpod secret): arthouse's /mcp is
+#                       open on the public port, for Claude Code, Cursor or a chat on
+#                       another machine
 # =============================================================================
 set -uo pipefail
 
@@ -39,6 +48,34 @@ fi
 
 say() { echo -e "\e[35m[stack]\e[0m $*"; }
 
+# ----- Which parts run ----------------------------------------------------------
+CHAT="${CHAT:-on}"
+case "$CHAT" in
+    on|off) ;;
+    *) say "CHAT must be on or off, not '$CHAT'."; exit 1 ;;
+esac
+# arthouse's /mcp opens on the public port only for a token the template gives: one the
+# person knows, to paste into their client. Read before anything sets the variable.
+ARTHOUSE_PUBLIC_TOKEN="${ARTHOUSE_HTTP_TOKEN:-}"
+# A secret pasted with a newline: arthouse trims it, so the chat's connection must too.
+ARTHOUSE_PUBLIC_TOKEN="${ARTHOUSE_PUBLIC_TOKEN#"${ARTHOUSE_PUBLIC_TOKEN%%[![:space:]]*}"}"
+ARTHOUSE_PUBLIC_TOKEN="${ARTHOUSE_PUBLIC_TOKEN%"${ARTHOUSE_PUBLIC_TOKEN##*[![:space:]]}"}"
+if [[ "$ARTHOUSE_PUBLIC_TOKEN" == *"{{"* ]]; then
+    say "ARTHOUSE_HTTP_TOKEN names a Runpod secret that was not found. Create the secret"
+    say "under Runpod > Secrets, or fix the name, and start the pod again."
+    exit 1
+fi
+if [[ -n "$ARTHOUSE_PUBLIC_TOKEN" ]] && (( ${#ARTHOUSE_PUBLIC_TOKEN} < 24 )); then
+    say "ARTHOUSE_HTTP_TOKEN is shorter than 24 characters, which arthouse refuses. Use a"
+    say "longer one (for example: openssl rand -base64 32)."
+    exit 1
+fi
+if [[ "$CHAT" == off && -z "$ARTHOUSE_PUBLIC_TOKEN" ]]; then
+    say "CHAT=off serves arthouse to an MCP client outside the pod, which needs a token:"
+    say "set ARTHOUSE_HTTP_TOKEN (a Runpod secret, at least 24 characters) and start again."
+    exit 1
+fi
+
 # ComfyUI's token is for the comfyui-cloud entrypoint (its nginx) only: kept aside here
 # and handed back to it at the end, so the chat's services never get it. arthouse
 # reaches ComfyUI inside the pod, on 127.0.0.1:8189, without it.
@@ -48,6 +85,9 @@ for var in COMFYUI_TOKEN OPEN_BUTTON_TOKEN; do
     unset "$var"
 done
 unset COMFYUI_CHAT_TOKEN COMFYUI_CHAT_PASSWORD_NOTE   # only ever set below, from the chat's password
+# Without the chat there is no chat password to share: ComfyUI keeps a token of its own,
+# and its sign-in page says why.
+[[ "$CHAT" == off ]] && unset WEBUI_ADMIN_PASSWORD
 # One password for the pod: the chat's admin can already run code on the pod (Open
 # WebUI's Functions and Tools), so ComfyUI's port takes the same password when the
 # template sets no token of its own (COMFYUI_TOKEN and OPEN_BUTTON_TOKEN come first, in
@@ -77,6 +117,8 @@ print(base64.urlsafe_b64encode(p.encode()).decode().rstrip("="))')
         COMFY_TOKEN_ENV+=("COMFYUI_CHAT_PASSWORD_NOTE=unreadable")
     fi
     unset chat_token
+elif [[ "$CHAT" == off ]]; then
+    COMFY_TOKEN_ENV+=("COMFYUI_CHAT_PASSWORD_NOTE=chat-off")
 else
     COMFY_TOKEN_ENV+=("COMFYUI_CHAT_PASSWORD_NOTE=missing")
 fi
@@ -103,13 +145,33 @@ status chat starting
 if [[ "$COMFY_STORAGE_NOTE" == ephemeral-data ]]; then
     jq -n '{note: "ephemeral-data"}' > "$STATUS/storage.json" && chmod 644 "$STATUS/storage.json"
 fi
-# A container that ran before has the full chat in conf.d: put the page back first.
-install_site /opt/arthouse-stack/nginx-waiting.conf
+# arthouse's routes on the public port, in every server block below: /images/, and
+# /mcp when the template gave the token.
+write_routes() {  # write_routes <with /mcp: yes|no>
+    {
+        cat /opt/arthouse-stack/arthouse-routes.conf
+        if [[ "$1" == yes ]]; then cat /opt/arthouse-stack/arthouse-mcp.conf; fi
+    } > /etc/nginx/arthouse-routes.conf.tmp \
+        && mv -f /etc/nginx/arthouse-routes.conf.tmp /etc/nginx/arthouse-routes.conf
+}
+write_routes "$([[ -n "$ARTHOUSE_PUBLIC_TOKEN" ]] && echo yes || echo no)"
+# Without the chat, the public port is arthouse's from the start. With it, a container
+# that ran before has the full chat in conf.d: put the page back first.
+if [[ "$CHAT" == off ]]; then
+    install_site /opt/arthouse-stack/nginx-arthouse.conf
+else
+    install_site /opt/arthouse-stack/nginx-waiting.conf
+fi
 
 # ----- The LLM is chosen by the template, not by the image ----------------------
-if [[ -z "${LLM_URL:-}" ]]; then
-    say "LLM_URL is not set. Set it to the direct link of a .gguf file and start the"
-    say "pod again. A tested model is in chat/presets/ of the comfyui-docker repo."
+# LLM_URL=none: no LLM here; the chat uses a provider set up in Open WebUI.
+LLM_LOCAL=yes
+if [[ "$CHAT" == off || "${LLM_URL:-}" == none ]]; then
+    LLM_LOCAL=no
+elif [[ -z "${LLM_URL:-}" ]]; then
+    say "LLM_URL is not set. Set it to the direct link of a .gguf file (a tested model is"
+    say "in chat/presets/ of the comfyui-docker repo), or to none to use a provider set up"
+    say "in Open WebUI (Admin > Settings > Connections), and start the pod again."
     exit 1
 fi
 
@@ -123,6 +185,8 @@ done
 # A model split in parts (name-00001-of-00002.gguf ...) is listed part by part in
 # LLM_URL, separated by spaces, and LLM_SHA256 then holds one hash per part in the same
 # order. The parts land side by side; llama-server is given the first and finds the rest.
+LLM_URLS=() LLM_SHAS=()
+if [[ "$LLM_LOCAL" == yes ]]; then
 read -ra LLM_URLS <<< "$LLM_URL"
 read -ra LLM_SHAS <<< "${LLM_SHA256:-}"
 if (( ${#LLM_URLS[@]} == 0 )); then
@@ -133,6 +197,7 @@ if (( ${#LLM_SHAS[@]} && ${#LLM_SHAS[@]} != ${#LLM_URLS[@]} )); then
     say "LLM_SHA256 holds ${#LLM_SHAS[@]} hashes for ${#LLM_URLS[@]} files in LLM_URL: give one"
     say "per file, in the same order, or set it to none."
     exit 1
+fi
 fi
 # LLM_CTX is the context of each conversation, LLM_PARALLEL how many the LLM answers at
 # the same time.
@@ -153,7 +218,16 @@ secret() {  # secret <file> -> prints the value, creating it on first use
     [[ -s "$f" ]] || { python3 -c "import secrets; print(secrets.token_urlsafe(32))" > "$f"; chmod 600 "$f"; }
     cat "$f"
 }
-export ARTHOUSE_HTTP_TOKEN="${ARTHOUSE_HTTP_TOKEN:-$(secret "$ARTHOUSE_DATA/http-token")}"
+# arthouse's token: the template's, or one kept on the volume. The one on the volume
+# always signs the image links, so links already in the chats keep working when the
+# template starts giving a token of its own.
+# A volume whose template gave the token before keeps signing with it.
+if [[ ! -s "$ARTHOUSE_DATA/http-token" && -n "$ARTHOUSE_PUBLIC_TOKEN" ]]; then
+    printf '%s\n' "$ARTHOUSE_PUBLIC_TOKEN" > "$ARTHOUSE_DATA/http-token"
+    chmod 600 "$ARTHOUSE_DATA/http-token"
+fi
+export ARTHOUSE_SIGNING_KEY="$(secret "$ARTHOUSE_DATA/http-token")"
+export ARTHOUSE_HTTP_TOKEN="${ARTHOUSE_PUBLIC_TOKEN:-$ARTHOUSE_SIGNING_KEY}"
 export DANBOORU_HTTP_TOKEN="${DANBOORU_HTTP_TOKEN:-$(secret "$ARTHOUSE_DATA/danbooru-token")}"
 export WEBUI_SECRET_KEY="${WEBUI_SECRET_KEY:-$(secret "$OWUI_DATA/secret-key")}"
 
@@ -163,6 +237,7 @@ else
     PUBLIC_URL="${STACK_PUBLIC_URL:-http://localhost:${STACK_PORT}}"
 fi
 say "public address: $PUBLIC_URL"
+[[ -n "$ARTHOUSE_PUBLIC_TOKEN" ]] && say "arthouse for MCP clients: $PUBLIC_URL/mcp (Authorization: Bearer <ARTHOUSE_HTTP_TOKEN>)"
 
 keep_running() {  # keep_running <name> <command...>: restart on exit, log to file
     local name="$1"; shift
@@ -181,6 +256,10 @@ wait_http() {  # wait_http <url> <seconds>
 }
 
 # ----- 1. LLM -----------------------------------------------------------------
+if [[ "$LLM_LOCAL" == no ]]; then
+    [[ "$CHAT" == on ]] && say "no LLM on this pod (LLM_URL=none): set up the chat's provider in Open WebUI, Admin > Settings > Connections, then pick its model as the base of the 'arthouse' model (Workspace > Models)"
+    status llm ready
+else
 LLM_FILES=()
 for url in "${LLM_URLS[@]}"; do LLM_FILES+=("$MODELS/$(basename "${url%%\?*}")"); done
 # llama-server opens a split model by its first part, wherever it is in the list.
@@ -248,6 +327,7 @@ export LLM_FILE MMPROJ_FILE LLM_ALIAS LLM_PARALLEL
         sleep 3
     done
 ) &
+fi
 
 # ----- 2. arthouse, installed from GitHub at ARTHOUSE_REF -----------------------------
 # The stack is nothing without it, so a failed install stops the boot instead of
@@ -260,6 +340,19 @@ if ! arthouse-install-apps arthouse >> "$LOGS/install.log" 2>&1; then
     exit 1
 fi
 ARTHOUSE_HOME="$APPS/arthouse"
+# An arthouse from before 0.19 neither signs with ARTHOUSE_SIGNING_KEY nor takes the
+# public address past the MCP SDK's host check: with it, the template's token would
+# break the image links in the chats and /mcp would answer 421. It keeps the volume's
+# token and /mcp stays inside the pod.
+if [[ -n "$ARTHOUSE_PUBLIC_TOKEN" ]] \
+        && ! grep -q "ARTHOUSE_SIGNING_KEY" "$ARTHOUSE_HOME/src/arthouse/settings.py" 2>/dev/null; then
+    say "this arthouse ($ARTHOUSE_REF) cannot serve /mcp outside the pod: ARTHOUSE_HTTP_TOKEN"
+    say "is ignored. Use an ARTHOUSE_REF from 0.19 on."
+    [[ "$CHAT" == off ]] && exit 1
+    export ARTHOUSE_HTTP_TOKEN="$ARTHOUSE_SIGNING_KEY"
+    ARTHOUSE_PUBLIC_TOKEN=""
+    write_routes no
+fi
 export ARTHOUSE_SKILL="$ARTHOUSE_HOME/skills/generate-image/SKILL.md"
 # An arthouse that reads pictures attached in the chat (arthouse.attachments) takes the
 # user's Open WebUI session on its connection and its own token beside it; an older one
@@ -274,6 +367,9 @@ fi
 # and those come from the config the base entrypoint resolves. A file that config marks
 # with `role: arthouse:<package>.<param>` (a person's own model in place of a package's)
 # is the one arthouse uses for that package once it is downloaded.
+# The chat's attachments are read from Open WebUI, when there is one.
+OPENWEBUI_URL=""
+[[ "$CHAT" == on ]] && OPENWEBUI_URL=http://127.0.0.1:3000
 say "starting arthouse"
 keep_running arthouse env \
     ARTHOUSE_TRANSPORT=http ARTHOUSE_HTTP_HOST=127.0.0.1 ARTHOUSE_HTTP_PORT=8765 \
@@ -282,20 +378,22 @@ keep_running arthouse env \
     ARTHOUSE_COMFYUI_MODELS_DIR="$MODELS" ARTHOUSE_COMFYUI_OUTPUT_DIR="$WORKSPACE/output" \
     ARTHOUSE_COMFYUI_RESTART=comfy-restart \
     ARTHOUSE_COMFYUI_CONFIG="$WORKSPACE/config.json" \
-    ARTHOUSE_OPENWEBUI_URL=http://127.0.0.1:3000 \
+    ARTHOUSE_OPENWEBUI_URL="$OPENWEBUI_URL" \
     "$ARTHOUSE_HOME/.venv/bin/python" -m arthouse.server
 
 # The Civitai search server comes with arthouse (vendor/): the official one, limited to
 # the tools that read. An arthouse from before it uses the hosted server instead. With
 # CIVITAI_ACCOUNT_LEVEL=true, searches follow the browsing level of the CIVITAI_TOKEN
 # account; otherwise they return what anyone sees.
+# Both search servers belong to the chat: without it (CHAT=off) they stay off.
 CIVITAI_MCP="$ARTHOUSE_HOME/vendor/civitai-mcp-server.mjs"
-if [[ -f "$CIVITAI_MCP" ]]; then
+if [[ "$CHAT" == on && -f "$CIVITAI_MCP" ]]; then
     say "starting the Civitai search server"
     keep_running civitai env         MCP_TRANSPORT=http PORT=8767 CIVITAI_API_KEY= CIVITAI_WEB_URL=https://civitai.com         CIVITAI_BROWSE_ONLY=true LOCAL_USER_BROWSING_LEVEL="${CIVITAI_ACCOUNT_LEVEL:-false}"         node "$CIVITAI_MCP"
 fi
 
 # ----- 2b. mcp-danbooru, installed from GitHub at DANBOORU_REF ------------------
+if [[ "$CHAT" == on ]]; then
 (
     say "installing mcp-danbooru ($DANBOORU_REF)"
     arthouse-install-apps danbooru >> "$LOGS/install.log" 2>&1 \
@@ -306,15 +404,22 @@ fi
         "$APPS/mcp-danbooru/bin/mcp-danbooru"
     wait
 ) &
+fi
 
 # ----- 3. Open WebUI, its setup, then the public port --------------------------
+if [[ "$CHAT" == on ]]; then
+# Open WebUI's first connection: the pod's llama-server, or none (LLM_URL=none: the
+# person adds theirs in Admin > Settings > Connections; Open WebUI keeps it in its
+# database, which wins over these variables from then on).
+OWUI_LLM_ENV=(OPENAI_API_BASE_URL=http://127.0.0.1:8000/v1 OPENAI_API_KEY=none)
+[[ "$LLM_LOCAL" == no ]] && OWUI_LLM_ENV=()
 say "starting Open WebUI"
 keep_running open-webui env \
     DATA_DIR="$OWUI_DATA" HF_HOME="$WORKSPACE/hf" \
     WEBUI_URL="$PUBLIC_URL" WEBUI_AUTH=True \
     ENABLE_OLLAMA_API=False \
     OPEN_WEBUI_TRUSTED_APP_MESSAGES="${OPEN_WEBUI_TRUSTED_APP_MESSAGES-arthouse}" \
-    OPENAI_API_BASE_URL=http://127.0.0.1:8000/v1 OPENAI_API_KEY=none \
+    "${OWUI_LLM_ENV[@]}" \
     ENABLE_TITLE_GENERATION=False ENABLE_TAGS_GENERATION=False \
     ENABLE_FOLLOW_UP_GENERATION=False ENABLE_AUTOCOMPLETE_GENERATION=False \
     /opt/open-webui/bin/open-webui serve --host 127.0.0.1 --port 3000
@@ -325,7 +430,7 @@ keep_running open-webui env \
     fi
     : > "$LOGS/provision.log"
     for _ in 1 2 3 4 5; do
-        OWUI_DATA="$OWUI_DATA" LLM_ALIAS="$LLM_ALIAS" \
+        OWUI_DATA="$OWUI_DATA" LLM_ALIAS="$LLM_ALIAS" LLM_LOCAL="$LLM_LOCAL" \
             python3 /usr/local/bin/arthouse-provision-webui >> "$LOGS/provision.log" 2>&1 && break
         sleep 10
     done
@@ -351,11 +456,14 @@ keep_running open-webui env \
     done
     say "chat open at $PUBLIC_URL"
 ) &
+else
+    say "no chat on this pod (CHAT=off): arthouse answers at $PUBLIC_URL/mcp"
+fi
 
 # ----- 4. ComfyUI + nginx in the foreground ------------------------------------
 # The services above already have the chat's secrets. ComfyUI and its custom nodes
 # do not need them, so they are not passed on.
 exec env -u WEBUI_ADMIN_EMAIL -u WEBUI_ADMIN_PASSWORD -u WEBUI_SECRET_KEY \
-    -u ARTHOUSE_HTTP_TOKEN -u DANBOORU_HTTP_TOKEN \
+    -u ARTHOUSE_HTTP_TOKEN -u ARTHOUSE_SIGNING_KEY -u DANBOORU_HTTP_TOKEN \
     "${COMFY_TOKEN_ENV[@]}" \
     /usr/local/bin/comfy-entrypoint "$@"
