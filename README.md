@@ -18,7 +18,7 @@ All maintained tags (`latest`, `cu130`, `bake-v1`) are built from the same Docke
 
 The Sage compatibility matrix lives at [tcpassos/sage-wheels-linux](https://github.com/tcpassos/sage-wheels-linux#supported-matrix).
 
-A second image, `tcpassos/comfyui-cloud-chat`, is this one plus a chat that draws on the same ComfyUI (Open WebUI and a local LLM). It is built from [`chat/`](chat/README.md) and does not change anything described here.
+A second image, `tcpassos/comfyui-cloud-chat`, is this one plus a chat that draws on the same ComfyUI (Open WebUI and a local LLM). It is built from [`chat/`](chat/README.md) and does not change anything described here. A third, `tcpassos/arthouse-chat`, is only that chat, for your own computer, with ComfyUI on a pod: see [`chat/lite/`](chat/lite/README.md).
 
 ## Layout
 

@@ -423,18 +423,17 @@ if [[ "$CHAT" == on ]]; then
 # Open WebUI's first connection: the pod's llama-server, or none (LLM_URL=none: the
 # person adds theirs in Admin > Settings > Connections; Open WebUI keeps it in its
 # database, which wins over these variables from then on).
-OWUI_LLM_ENV=(OPENAI_API_BASE_URL=http://127.0.0.1:8000/v1 OPENAI_API_KEY=none)
-[[ "$LLM_LOCAL" == no ]] && OWUI_LLM_ENV=()
+POD_LLM_URL=""
+OWUI_LLM_ENV=()
+if [[ "$LLM_LOCAL" == yes ]]; then
+    POD_LLM_URL=http://127.0.0.1:8000/v1
+    OWUI_LLM_ENV=(OPENAI_API_BASE_URL="$POD_LLM_URL" OPENAI_API_KEY=none)
+fi
 say "starting Open WebUI"
 keep_running open-webui env \
-    DATA_DIR="$OWUI_DATA" HF_HOME="$WORKSPACE/hf" \
-    WEBUI_URL="$PUBLIC_URL" WEBUI_AUTH=True \
-    ENABLE_OLLAMA_API=False \
-    OPEN_WEBUI_TRUSTED_APP_MESSAGES="${OPEN_WEBUI_TRUSTED_APP_MESSAGES-arthouse}" \
+    DATA_DIR="$OWUI_DATA" HF_HOME="$WORKSPACE/hf" WEBUI_URL="$PUBLIC_URL" \
     "${OWUI_LLM_ENV[@]}" \
-    ENABLE_TITLE_GENERATION=False ENABLE_TAGS_GENERATION=False \
-    ENABLE_FOLLOW_UP_GENERATION=False ENABLE_AUTOCOMPLETE_GENERATION=False \
-    /opt/open-webui/bin/open-webui serve --host 127.0.0.1 --port 3000
+    arthouse-run-open-webui --host 127.0.0.1 --port 3000
 
 (
     if ! wait_http http://127.0.0.1:3000/health 900; then
@@ -442,7 +441,8 @@ keep_running open-webui env \
     fi
     : > "$LOGS/provision.log"
     for _ in 1 2 3 4 5; do
-        OWUI_DATA="$OWUI_DATA" LLM_ALIAS="$LLM_ALIAS" LLM_LOCAL="$LLM_LOCAL" \
+        OWUI_DATA="$OWUI_DATA" LLM_ALIAS="$LLM_ALIAS" \
+            LLM_BASE_URL="$POD_LLM_URL" LLM_API_KEY= ARTHOUSE_SKILLS_FROM=disk \
             python3 /usr/local/bin/arthouse-provision-webui >> "$LOGS/provision.log" 2>&1 && break
         sleep 10
     done
