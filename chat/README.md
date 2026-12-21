@@ -23,11 +23,14 @@ On Runpod it is the template **ComfyUI One-Click Deploy + Chat**.
 |---|---|---|
 | `WEBUI_ADMIN_PASSWORD` | generated | The chat's password. Best set from a Runpod secret (`{{ RUNPOD_SECRET_<name> }}`): you choose it once, your browser's password manager fills it in, and there is nothing to look up on the pod. Without it a password is generated and saved in `/workspace/open-webui/admin-credentials.txt`. Only read on the first boot of a volume |
 | `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | The chat's login name |
-| `LLM_URL` | none, **required** | Direct link to the GGUF to serve. See `presets/` |
+| `LLM_URL` | none, **required** | Direct link to the GGUF to serve. See `presets/`. `none`: no LLM on the pod (see [An LLM of your own](#an-llm-of-your-own)) |
 | `LLM_SHA256` | — | Hash of that file. Empty = not checked |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | — | Vision projector. Empty = no vision (the LLM cannot look at the previews) |
 | `LLM_CTX` | `32768` | Context size (the preset uses `98304`) |
 | `LLM_EXTRA_ARGS` | — | More `llama-server` flags, e.g. `--reasoning-budget 512` |
+| `CHAT` | `on` | `off`: no chat and no LLM, only ComfyUI and arthouse, for an MCP client elsewhere (see [arthouse for a client outside the pod](#arthouse-for-a-client-outside-the-pod)) |
+| `STACK_PUBLIC_URL` | `http://localhost:8080` | Outside Runpod: the address of the chat's port as browsers and clients reach it. Image links and `/mcp`'s host check use it (on Runpod the pod's proxy address is used) |
+| `ARTHOUSE_HTTP_TOKEN` | — | Opens arthouse's `/mcp` on the chat's port, for a client outside the pod. At least 24 characters, best from a Runpod secret. Required with `CHAT=off` |
 
 `LLM_SHA256`, `MMPROJ_URL`, `MMPROJ_SHA256` and `LLM_EXTRA_ARGS` accept `none`, which
 means empty. Runpod drops an override with an empty value, so `none` is how a pod drops
@@ -56,6 +59,52 @@ The chat draws with one image model, which the config must install (see
 `CONFIG_URL` at the config of Anima, so a pod created straight from the template comes
 up with it. To add your own LoRAs and nodes, build a config with comfyforge starting
 from that file (`comfyforge init --from`) and use its URL instead.
+
+## An LLM of your own
+
+With `LLM_URL=none` the pod downloads no GGUF and starts no llama-server: the GPU is
+ComfyUI's alone, and the chat opens as soon as Open WebUI is up. The chat then uses a
+provider set up in Open WebUI itself:
+
+1. Admin > Settings > Connections: add an OpenAI-compatible connection (OpenRouter,
+   OpenAI, Anthropic's compatible endpoint, a llama-server or Ollama on another machine)
+   with its key, and test it there.
+2. Workspace > Models > `arthouse`: pick that provider's model as its base model. The
+   `arthouse` model carries arthouse's tools and instructions, whatever the provider.
+
+Open WebUI keeps both in its database on the volume, and the pod keeps the base model
+you picked on every boot. Back to a GGUF on the same volume, the pod adds its own
+connection again beside yours, and the `arthouse` model keeps your pick until you choose
+`arthouse-llm` as its base again (the boot log says which one it uses). The model must
+see images, or it cannot look at the previews. A paid provider charges for every
+message, and each one carries about 23,000 tokens of tools and instructions.
+
+Going back to an older image after this: the 0.18.1 image does not rewrite the
+connection, so a volume that used a provider of its own keeps it; switch it back in
+Admin > Settings > Connections.
+
+## arthouse for a client outside the pod
+
+With `ARTHOUSE_HTTP_TOKEN` set by the template, arthouse answers at
+`https://<pod-id>-8080.proxy.runpod.net/mcp` for an MCP client elsewhere: Claude Code,
+Cursor, or Open WebUI on your computer. The client sends
+`Authorization: Bearer <token>`. Generated images keep their signed links on the same
+address, and links already in the chats keep working (they are signed with the token the
+volume had before).
+
+`CHAT=off` runs only ComfyUI and arthouse: no Open WebUI, no LLM, no Danbooru or Civitai
+search servers (those belong to the chat). The public port then serves `/mcp`,
+`/images/` and `/health`, and ComfyUI's port takes its own token, not the chat's
+password (the sign-in page says so).
+
+Outside Runpod, set `STACK_PUBLIC_URL` to the address the client uses (for example
+`https://my-server.example`, with HTTPS in front of port 8080). arthouse only accepts
+requests addressed to that host or to `localhost`, so without it a remote client gets
+HTTP 421. On your own machine the default, `http://localhost:8080`, already fits.
+
+The token gives full use of the pod: with it a client can install custom nodes, whose
+code runs on the machine. Keep it like the pod's password. Without it, `/mcp` stays
+inside the pod, as before.
 
 ## Integrations
 
@@ -242,11 +291,18 @@ a restart, not a new image:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ARTHOUSE_REF`, `ARTHOUSE_REPO` | `main`, `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
+| `ARTHOUSE_REF`, `ARTHOUSE_REPO` | the release's tag (`v0.18.1`), `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
 | `DANBOORU_REF`, `DANBOORU_REPO` | `master`, `https://github.com/tcpassos/mcp-danbooru-characters` | mcp-danbooru version installed on boot |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level saved in the `CIVITAI_TOKEN` account, instead of what anyone sees |
 | `ARTHOUSE_RENDER_WAIT` | `90` | Seconds a render waits before answering "running" |
 | `STACK_PORT` | `8080` | The chat's port |
+
+Each image release pins its defaults:
+
+| Image | arthouse (`ARTHOUSE_REF`) | Open WebUI | llama.cpp | mcp-danbooru |
+|---|---|---|---|---|
+| `comfyui-cloud-chat:0.18.1` | `v0.18.1` (template; image default `main`) | 0.14.0 | v1.1.0 | `master` |
+| next | its release tag (image default too) | 0.14.0 | see `LLAMA_CPP_REF` | `master` |
 
 On every boot, `arthouse-install-apps` resolves `ARTHOUSE_REF` and `DANBOORU_REF` to a commit
 and installs each into `/workspace/apps/`, unless that commit is already there. The

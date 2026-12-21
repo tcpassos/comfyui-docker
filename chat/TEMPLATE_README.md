@@ -83,7 +83,7 @@ fills in.
 |---|---|---|
 | `WEBUI_ADMIN_PASSWORD` | empty | Chat password, and ComfyUI's too when `COMFYUI_TOKEN` is empty. Use a secret: `{{ RUNPOD_SECRET_<name> }}`; you choose the password once and the browser's password manager fills it in. If empty, a password is generated and saved to `/workspace/open-webui/admin-credentials.txt`. Only applies on the first boot of a new volume |
 | `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | Chat login name |
-| `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Direct link to the `.gguf` on Hugging Face. **Required**: without it the pod does not start |
+| `LLM_URL` | Huihui-Qwen3.8-27B-abliterated UD-Q4_K_XL | Direct link to the `.gguf` on Hugging Face. **Required**: without it the pod does not start. `none`: no LLM on the pod, the chat uses a provider you set up in Open WebUI (see "An LLM of your own") |
 | `LLM_SHA256` | hash of that model | Checks the file. **When you change `LLM_URL`, change it too or set `none`** |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | projector from the same repository | Vision: without it the LLM cannot see the previews |
 | `LLM_CTX` | `98304` | Context size |
@@ -93,6 +93,8 @@ fills in.
 | `CONFIG_URL` | Anima config | Everything ComfyUI installs: models, LoRAs and nodes (see below). **Required** on a new volume |
 | `HF_TOKEN`, `CIVITAI_TOKEN` | — | For gated downloads and for the chat's searches (see "Civitai search"). Use secrets. For LTX 2.5, the `HF_TOKEN` account must accept the terms at [Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) first |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level of the `CIVITAI_TOKEN` account |
+| `ARTHOUSE_HTTP_TOKEN` | — (add it) | Opens arthouse at `https://<pod-id>-8080.proxy.runpod.net/mcp` for Claude Code, Cursor or a chat on your computer. Use a secret: `{{ RUNPOD_SECRET_arthouse_token }}`, at least 24 characters. Whoever has it can install nodes on the pod: keep it like a password |
+| `CHAT` | — (add it) | `off`: only ComfyUI and arthouse, no chat and no LLM. Needs `ARTHOUSE_HTTP_TOKEN`. A small volume and a 24 GB GPU are enough for images |
 
 The image ships no chosen model: the LLM comes from the variables above and the image
 model comes from the config.
@@ -106,6 +108,19 @@ together with the context. Change `LLM_URL` and `MMPROJ_URL`, and set `LLM_SHA25
 `LLM_EXTRA_ARGS` too: `--reasoning-effort medium` only works with models whose template
 accepts that level; for the others, remove the flag. Every new model needs testing: its
 behavior, refusals included, changes from one model to the next.
+
+### An LLM of your own
+
+Set `LLM_URL` to `none` and the pod skips the model download and llama-server: the GPU
+is ComfyUI's alone (24 GB is enough for images) and the volume needs about 19 GB less.
+Once the chat opens:
+
+1. Admin > Settings > Connections: add the provider (OpenRouter, OpenAI, Anthropic, or a
+   llama-server elsewhere) with its key, and test it.
+2. Workspace > Models > `arthouse`: pick that provider's model as the base model.
+
+Both stay on the volume. The model must see images. Paid providers charge for each
+message, about 23,000 tokens of tools and instructions every time.
 
 ### Civitai search
 
@@ -254,7 +269,7 @@ there (ComfyUI reads the model from the global volume); the next ones do not.
 | Port 8080 does not open | `/workspace/logs/provision.log` and `open-webui.log`. The port only opens after the chat is set up |
 | The chat answers but does not generate an image | `/workspace/logs/arthouse.log` and `comfyforge-boot.log` (image model missing?) |
 | The LLM does not start | `/workspace/logs/fetch.log` (download or hash) and `llama.log` (VRAM) |
-| The pod restarts right at the start | Pod logs: `LLM_URL` missing, `CONFIG_URL` missing on a new volume, or the arthouse install failed (`/workspace/logs/install.log`) |
+| The pod restarts right at the start | Pod logs: `LLM_URL` missing, `CHAT=off` without `ARTHOUSE_HTTP_TOKEN`, a secret that was not found, `CONFIG_URL` missing on a new volume, or the arthouse install failed (`/workspace/logs/install.log`) |
 | ComfyUI (port 8188) asks for a password | Type the chat's password (or `COMFYUI_TOKEN`, when set); the page says which. When the pod generated the token, the ready-made link is in the Logs |
 | ComfyUI says "Too many sign-in attempts" | More than about 10 tries in a minute on this pod. Wait a minute. A browser already signed in is not affected |
 | The pod stops at boot with "COMFYUI_TOKEN must be at least 20 characters" or "Runpod did not find that secret" | `COMFYUI_TOKEN` too short, with other characters, or pointing to a secret that does not exist |

@@ -12,8 +12,10 @@
 #
 #  Public ports: 8080 (Open WebUI, with its own login, and /images/ from arthouse; a
 #  page that says what is loading until the LLM answers) and
-#  8188 (ComfyUI, as in the base image). llama-server (8000), arthouse's /mcp (8765),
-#  mcp-danbooru (8766) and the Civitai search server (8767) stay inside.
+#  8188 (ComfyUI, as in the base image). llama-server (8000), arthouse (8765),
+#  mcp-danbooru (8766) and the Civitai search server (8767) stay inside; arthouse's
+#  /mcp joins 8080 when the template gives ARTHOUSE_HTTP_TOKEN. LLM_URL=none and
+#  CHAT=off leave parts out (see start.sh).
 # =============================================================================
 
 ARG BASE_IMAGE=tcpassos/comfyui-cloud:latest
@@ -112,14 +114,20 @@ COPY fetch-model.py /usr/local/bin/arthouse-fetch-model
 COPY provision-webui.py /usr/local/bin/arthouse-provision-webui
 COPY start.sh /usr/local/bin/arthouse-stack-start
 COPY install-apps.sh /usr/local/bin/arthouse-install-apps
-COPY nginx-stack.conf nginx-waiting.conf /opt/arthouse-stack/
+COPY nginx-stack.conf nginx-waiting.conf nginx-arthouse.conf arthouse-routes.conf arthouse-mcp.conf /opt/arthouse-stack/
 COPY waiting.html /opt/arthouse-stack/waiting/index.html
-# The page the public port shows while the stack starts (start.sh puts it in place on
-# every boot): checked here so a broken file fails the build, not the pod's nginx.
-RUN cp /opt/arthouse-stack/nginx-stack.conf /etc/nginx/conf.d/arthouse-stack.conf \
-    && nginx -t \
-    && cp /opt/arthouse-stack/nginx-waiting.conf /etc/nginx/conf.d/arthouse-stack.conf \
-    && nginx -t
+# The public port's server blocks (start.sh puts one in place on every boot), each with
+# arthouse's routes as they are with and without /mcp: checked here so a broken file
+# fails the build, not the pod's nginx.
+RUN for routes in plain mcp; do \
+        cp /opt/arthouse-stack/arthouse-routes.conf /etc/nginx/arthouse-routes.conf; \
+        [ "$routes" = mcp ] && cat /opt/arthouse-stack/arthouse-mcp.conf >> /etc/nginx/arthouse-routes.conf; \
+        for site in stack waiting arthouse; do \
+            cp "/opt/arthouse-stack/nginx-$site.conf" /etc/nginx/conf.d/arthouse-stack.conf \
+            && nginx -t || exit 1; \
+        done; \
+    done \
+    && cp /opt/arthouse-stack/arthouse-routes.conf /etc/nginx/arthouse-routes.conf
 RUN chmod +x /usr/local/bin/arthouse-fetch-model /usr/local/bin/arthouse-provision-webui \
               /usr/local/bin/arthouse-stack-start /usr/local/bin/arthouse-install-apps
 
@@ -140,7 +148,7 @@ RUN grep -Eq '^ *(env .* )?python3 main\.py \\$' /usr/local/bin/comfy-entrypoint
 ENV STACK_PORT=8080 \
     INSTALL_SAGE=true \
     ARTHOUSE_REPO=https://github.com/tcpassos/arthouse \
-    ARTHOUSE_REF=main \
+    ARTHOUSE_REF=v0.18.1 \
     DANBOORU_REPO=https://github.com/tcpassos/mcp-danbooru-characters \
     DANBOORU_REF=master \
     FASTEMBED_CACHE_PATH=/workspace/fastembed-cache
