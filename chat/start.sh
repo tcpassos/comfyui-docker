@@ -297,13 +297,24 @@ export LLM_FILE MMPROJ_FILE LLM_ALIAS LLM_PARALLEL
     status llm download
     export FETCH_STATUS="$STATUS/fetch.json"
     [[ -n "$COMFY_MODELS_OBJECT_STORE" ]] && export FETCH_SCRATCH_DIR="$COMFY_SCRATCH_DIR/llm"
+    fetch_failed() {  # fetch_failed <what> <exit status of arthouse-fetch-model>
+        if (( $2 == 3 )); then   # the volume cannot hold it
+            say "no room for the $1: $(tail -n 1 "$LOGS/fetch.log")"
+            say "the models this LLM no longer uses are listed above"
+            status llm failed space
+        else
+            say "$1 download failed, see $LOGS/fetch.log"
+            status llm failed download
+        fi
+        exit 1
+    }
     if [[ -n "$MMPROJ_FILE" ]]; then
         arthouse-fetch-model "$MMPROJ_URL" "$MMPROJ_FILE" "${MMPROJ_SHA256:-}" >> "$LOGS/fetch.log" 2>&1 \
-            || { say "mmproj download failed, see $LOGS/fetch.log"; status llm failed download; exit 1; }
+            || fetch_failed mmproj $?
     fi
     for i in "${!LLM_URLS[@]}"; do
         arthouse-fetch-model "${LLM_URLS[$i]}" "${LLM_FILES[$i]}" "${LLM_SHAS[$i]:-}" >> "$LOGS/fetch.log" 2>&1 \
-            || { say "LLM download failed, see $LOGS/fetch.log"; status llm failed download; exit 1; }
+            || fetch_failed LLM $?
     done
     say "starting llama-server"
     status llm loading
