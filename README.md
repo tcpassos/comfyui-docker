@@ -3,7 +3,7 @@
 Pre-baked Docker image to run ComfyUI on **RunPod** and **Vast.ai** with fast cold start.
 Everything heavy ships in the image; what changes per workflow lives in `/workspace/config.json`.
 
-> Need a `config.json` quickly? Use [**ComfyForge**](https://comfyforge.app) (web app + CLI: `npx comfyforge`) to drop a workflow and get a ready-to-deploy config, or bake your nodes + models into a custom image on top of this one. Source: [github.com/tcpassos/comfyforge](https://github.com/tcpassos/comfyforge).
+> Need a `config.json` quickly? Use [**ComfyForge**](https://comfyforge.app) (web app + CLI: `npx comfyforge`) to drop a workflow and get a ready-to-deploy config, or bake your nodes + models into a custom image on top of this one.
 
 ## Available tags
 
@@ -361,3 +361,8 @@ comfy-restart
 - **`xformers` warning in logs**: expected (see Build section above). It does not affect generation if you use sageattention in your nodes.
 - **Out of memory / CUDA errors**: confirm the host driver supports CUDA 13 (R580+). The pre-flight check at boot prints the detected driver and aborts early on mismatches; if it didn't fire, the GPU itself may be saturated.
 - **Pod boots very fast without downloading anything**: the volume probably has an old `config.json` mounted. Edit `/workspace/config.json` via the Web Terminal and restart.
+
+## License
+
+MIT, for the files of this repository. See [LICENSE](LICENSE). What the images install
+(ComfyUI, Open WebUI, llama.cpp, custom nodes, models) keeps its own license.
