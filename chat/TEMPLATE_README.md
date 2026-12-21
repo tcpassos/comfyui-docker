@@ -12,7 +12,7 @@ browser ── :8080 ──  chat (Open WebUI, with login) ──> LLM ──> C
                                                         └──> Civitai search (read only)
 ```
 
-Image: `tcpassos/comfyui-cloud-chat:0.16.0`, built on `tcpassos/comfyui-cloud`.
+Image: `tcpassos/comfyui-cloud-chat:0.18.1`, built on `tcpassos/comfyui-cloud`.
 
 ## How to use
 
@@ -237,7 +237,8 @@ comfyforge-boot.log   installation of the ComfyUI models
 100 GB free) and attach a **10 GB network volume** for the rest. The pod finds the global
 volume on its own and puts the models there; chats, gallery and settings stay on the
 network volume. With a global volume alone, chats and the gallery are lost when the pod
-stops.
+stops. The first picture or video with each model after a boot takes a few minutes more
+there (ComfyUI reads the model from the global volume); the next ones do not.
 
 ## Stopping or terminating
 

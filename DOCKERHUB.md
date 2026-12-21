@@ -14,7 +14,7 @@ Custom nodes and models are declared in a `config.json` and downloaded on first 
 Both maintained tags (`latest`, `cu130`) ship the same entrypoint, nginx setup, custom-node provisioning and pre-flight GPU check. SageAttention 2.2.0 wheels are pulled at boot from [`tcpassos/sage-wheels-linux`](https://github.com/tcpassos/sage-wheels-linux).
 
 - **Image size**: ~7.2 GB
-- **ComfyUI**: latest (overridable via `--build-arg COMFYUI_VERSION=`)
+- **ComfyUI**: v0.47.1 (overridable via `--build-arg COMFYUI_VERSION=`)
 - **Boot stack**: [`uv`](https://github.com/astral-sh/uv) for pip, `hf-xet` (HuggingFace) + `aria2c` for parallel downloads, shallow clones
 - **Pre-flight GPU check**: aborts in <1s if the host's NVIDIA driver is too old for the image's CUDA runtime (no more 40-min boots ending in `torch.cuda` errors)
 - **SageAttention 2.x**: resolved at boot — prebuilt wheel matching your GPU's SM is pulled from [`tcpassos/sage-wheels-linux`](https://github.com/tcpassos/sage-wheels-linux), cached on the volume
