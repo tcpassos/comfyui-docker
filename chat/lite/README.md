@@ -60,13 +60,26 @@ The model is the pod's default at 3 bits,
 (two files, 28.7 GB, side by side) and `unsloth/mmproj-BF16.gguf`. Measured on 2026-12-21
 on an RTX 3070 8 GB limited to 100 W, with a Ryzen 5 9600X and 32 GB of DDR5-4800:
 
-- It writes about 30 tokens a second. The first message reads the instructions in 12 to
-  17 s; the next ones start in about a second, and now and then it reads them again.
+- It writes about 30 tokens a second. Alone on the computer, the first message reads the
+  instructions in 12 to 17 s; the next ones start in about a second, and now and then it reads them again.
 - In 14 test requests with simulated tool results it always chose a sensible tool and
   made no malformed call.
-- **Memory is the limit.** With everything else closed about 2 GB of RAM stayed free;
-  with a browser open, 0.6 to 1.1 GB, and a long conversation ran out of room. Docker was
-  closed in those tests and needs memory too. ComfyUI does not fit beside it.
+- **Memory is the limit, so give Docker less of it.** By default Docker Desktop may take
+  half of the computer's memory, and with 32 GB the first message ran out of it. Put this
+  in `%UserProfile%\.wslconfig` (it applies to everything that runs in WSL), run
+  `wsl --shutdown` and open Docker again; the chat itself uses about 1 GB:
+
+  ```
+  [wsl2]
+  memory=4GB
+  ```
+
+  With that, the whole path worked with a pod: a drawing, an edit and a question about an
+  attached picture. The first message took about 50 s to be read and the next ones 3 s,
+  and it wrote 20 to 29 tokens a second. Free memory still went down to 0.2 GB for
+  moments, since Windows keeps the model's file in it. A long
+  conversation (47,000 tokens) with a browser open ran short of memory even without
+  Docker. ComfyUI does not fit beside it.
 
 If the computer becomes slow, use an API or a serverless endpoint instead.
 
