@@ -24,6 +24,8 @@ Environment (set by comfy-storage and the entrypoint):
   COMFY_MODEL_CACHE_DIR         The copy (default /var/tmp/comfy-model-cache).
   COMFY_MODEL_CACHE_RESERVE_GB  Space kept free beside the largest model (default 10).
   COMFY_MODEL_CACHE_SCAN        Seconds between looks at the store (default 300).
+  COMFY_SCRATCH_DIR             Downloads on their way to the store: the space they still
+                                need is kept free too.
 
 The copy only ever reads the store, with one exception that keeps today's behaviour:
 a model file that ComfyUI itself (or a node, or ComfyUI-Manager) saves into the copy,
@@ -66,12 +68,14 @@ class StoreUnreadable(OSError):
 
 
 class Cache:
-    def __init__(self, store: Path, root: Path, reserve: int, link: Path = None):
+    def __init__(self, store: Path, root: Path, reserve: int, link: Path = None,
+                 scratch: Path = None):
         root.mkdir(parents=True, exist_ok=True)
         # Resolved, so the paths compare equal to the ones /proc shows for open files.
         self.store, self.root = store, root.resolve()
         self.link = link or store            # the models folder as ComfyUI names it
         self.base_reserve = self.reserve = reserve
+        self.scratch = scratch               # downloads on their way to the store
         self.manifest_path = root / ".manifest.json"
         self.lock_path = root / ".lock"
         self.priority_path = root / ".priority"
@@ -149,7 +153,28 @@ class Cache:
 
     def free(self) -> int:
         st = os.statvfs(self.root)
-        return st.f_bavail * st.f_frsize
+        return st.f_bavail * st.f_frsize - self.pending()
+
+    def pending(self) -> int:
+        """Space the downloads in the scratch folder still need on this disk. A download
+        sets its file to the full size first (a sparse file) and fills it in pieces, so
+        statvfs does not count what is still to come; the copy must leave it room."""
+        if not self.scratch:
+            return 0
+        try:
+            dev = os.stat(self.root).st_dev
+        except OSError:
+            return 0
+        need = 0
+        for top, _, files in os.walk(self.scratch):
+            for name in files:
+                try:
+                    st = os.stat(os.path.join(top, name))
+                except OSError:
+                    continue
+                if st.st_dev == dev:
+                    need += max(0, st.st_size - st.st_blocks * 512)
+        return need
 
     def priority(self) -> list:
         """The pod's own models (config.json, in its order), as provisioning wrote them."""
@@ -400,7 +425,8 @@ def main(argv):
     ws = os.environ.get("WORKSPACE")
     # The path ComfyUI (--base-directory WORKSPACE) gives its models folder.
     link = Path(os.path.abspath(ws), "models") if ws else store
-    c = Cache(store, root, base, link)
+    scratch = os.environ.get("COMFY_SCRATCH_DIR")
+    c = Cache(store, root, base, link, Path(scratch) if scratch else None)
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "yaml" and len(argv) == 3:
         c.yaml(Path(argv[2]))
