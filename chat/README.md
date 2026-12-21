@@ -288,6 +288,6 @@ volume, and the pod finds it on its own and keeps the models there
 settings stay on the network volume. A global volume alone also works, but then those
 are lost when the pod stops, and the waiting page says so. The first render with each
 model after a boot is slower there (a few minutes for a video model: ComfyUI reads the
-weights from the global volume as it needs them, at about 13 MB/s on the 21/12 test);
+weights from the global volume as it needs them, at about 13 MB/s when tested);
 the next ones come from memory. See
 [Storage](../README.md#storage-models-and-data) in the base README.
