@@ -12,7 +12,7 @@ browser ── :8080 ──  chat (Open WebUI, with login) ──> LLM ──> C
                                                         └──> Civitai search (read only)
 ```
 
-Image: `tcpassos/comfyui-cloud-chat:0.18.1`, built on `tcpassos/comfyui-cloud`.
+Image: `tcpassos/comfyui-cloud-chat:0.19.0`, built on `tcpassos/comfyui-cloud`.
 
 ## How to use
 
@@ -254,6 +254,15 @@ model, the chat picks by the request, and you can say which one you want.
 The template's `CONFIG_URL` is
 `https://raw.githubusercontent.com/tcpassos/arthouse/<ARTHOUSE_REF>/models/anima/comfyforge.json`,
 at the same version as `ARTHOUSE_REF`.
+
+### Upgrading a volume from 0.18
+
+From 0.19.0 the template's LLM is Qwen4-35B-A3B (~37 GB). A volume that already ran the
+template keeps the earlier model, Qwen3.8 27B (~18 GB): on a 60 GB volume both do not fit
+next to Anima, and the download of the new one stops with a message about the space. The
+boot log lists each model the LLM no longer uses with its path: delete it (or make the
+volume bigger) and restart the pod. To stay on the earlier model, set the variables of
+`presets/huihui-qwen3.8-27b-abliterated.env` on the pod instead.
 
 ## Files on the volume (`/workspace`)
 
