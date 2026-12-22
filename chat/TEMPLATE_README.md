@@ -239,6 +239,13 @@ The chat installs a ComfyUI custom node when you ask for it by its repository li
 restarts ComfyUI when it is idle. A custom node is code that runs on your pod: ask only
 for the ones you know.
 
+### The chat on your own computer
+
+To keep the chats on your computer and pay for the pod only while it draws, run
+[`arthouse-chat`](https://github.com/tcpassos/comfyui-docker/tree/master/chat/lite) there:
+the same chat in a light image, with an LLM you choose. The pod then needs
+`ARTHOUSE_HTTP_TOKEN`, and `CHAT=off` if you do not want its own chat.
+
 ### Advanced: the pieces under the chat
 
 The chat uses two small programs, installed from GitHub on every boot: **arthouse**, which
