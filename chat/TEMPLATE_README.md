@@ -198,7 +198,7 @@ and designs from a description, with text in the image), and with both on the sa
 
 1. Open [comfyforge.app](https://comfyforge.app) and turn on **Chat assistant**.
 2. Tick the models you want. Krea 2 comes in two files: pick
-   `krea2_turbo_nvfp4.safetensors` (12 GB of VRAM) or
+   `krea2_turbo_nvfp4.safetensors` (8 GB of VRAM) or
    `krea2_turbo_fp8_scaled.safetensors` (16 GB).
 3. Click **Publish config & get link** and put the link in `CONFIG_URL`, in place of the
    template's value.
