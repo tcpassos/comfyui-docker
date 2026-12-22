@@ -90,7 +90,8 @@ Admin > Settings > Connections.
 
 With `ARTHOUSE_HTTP_TOKEN` set by the template, arthouse answers at
 `https://<pod-id>-8080.proxy.runpod.net/mcp` for an MCP client elsewhere: Claude Code,
-Cursor, or Open WebUI on your computer. The client sends
+Cursor, or this image's own chat on your computer ([`arthouse-chat`](lite/README.md), a
+light image without CUDA, ComfyUI or an LLM). The client sends
 `Authorization: Bearer <token>`. Generated images keep their signed links on the same
 address, and links already in the chats keep working (they are signed with the token the
 volume had before).
@@ -215,7 +216,7 @@ and being restarted.
 
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.20.0 chat
+docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.21.0 chat
 ```
 
 Run it outside Runpod with the preset and a config:
@@ -225,7 +226,7 @@ docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
     --env-file chat/presets/huihui-qwen4-35b-a3b-abliterated.env \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/arthouse/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
-    tcpassos/comfyui-cloud-chat:0.20.0
+    tcpassos/comfyui-cloud-chat:0.21.0
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.2.0`), `CUDA_ARCHS` (default
@@ -312,7 +313,7 @@ a restart, not a new image:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ARTHOUSE_REF`, `ARTHOUSE_REPO` | the release's tag (`v0.20.0`), `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
+| `ARTHOUSE_REF`, `ARTHOUSE_REPO` | the release's tag (`v0.21.0`), `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
 | `DANBOORU_REF`, `DANBOORU_REPO` | `v0.2.0`, `https://github.com/tcpassos/mcp-danbooru` | mcp-danbooru version installed on boot: branch, tag or commit. Images up to 0.19.0 use `master`, which stays frozen at 0.1.0 (the last version named `mcp-danbooru-characters`) |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level saved in the `CIVITAI_TOKEN` account, instead of what anyone sees |
 | `ARTHOUSE_RENDER_WAIT` | `90` | Seconds a render waits before answering "running" |
@@ -322,6 +323,7 @@ Each image release pins its defaults:
 
 | Image | arthouse (`ARTHOUSE_REF`) | Open WebUI | llama.cpp | mcp-danbooru |
 |---|---|---|---|---|
+| `comfyui-cloud-chat:0.21.0`, `arthouse-chat:0.21.0` | `v0.21.0` (template and image default) | 0.14.0 | v1.2.0 (not in `arthouse-chat`) | `v0.2.0` |
 | `comfyui-cloud-chat:0.20.0` | `v0.20.0` (template and image default) | 0.14.0 | v1.2.0 | `v0.2.0` |
 | `comfyui-cloud-chat:0.19.0` | `v0.19.0` (template and image default) | 0.14.0 | v1.2.0 | `master` |
 | `comfyui-cloud-chat:0.18.1` | `v0.18.1` (template; image default `main`) | 0.14.0 | v1.1.0 | `master` |

@@ -12,3 +12,6 @@ Dockerfile.*    text eol=lf
 .dockerignore   text eol=lf
 
 *.log           -text
+
+# Windows runs this one.
+*.bat           text eol=crlf
