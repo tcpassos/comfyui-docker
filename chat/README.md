@@ -90,7 +90,8 @@ Admin > Settings > Connections.
 
 With `ARTHOUSE_HTTP_TOKEN` set by the template, arthouse answers at
 `https://<pod-id>-8080.proxy.runpod.net/mcp` for an MCP client elsewhere: Claude Code,
-Cursor, or Open WebUI on your computer. The client sends
+Cursor, or this image's own chat on your computer ([`arthouse-chat`](lite/README.md), a
+light image without CUDA, ComfyUI or an LLM). The client sends
 `Authorization: Bearer <token>`. Generated images keep their signed links on the same
 address, and links already in the chats keep working (they are signed with the token the
 volume had before).

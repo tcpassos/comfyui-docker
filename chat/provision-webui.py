@@ -15,12 +15,17 @@
 - switches on Open WebUI's context compaction near the end of the LLM's context, with a
   summary written without reasoning, without tools and within a length.
 
+It runs in two places: on the pod, beside arthouse, and in the light chat image (lite/),
+on a computer of the user's, with arthouse on a pod. There ARTHOUSE_SKILLS_FROM=mcp has
+it read arthouse's instructions over MCP, and wait for a pod that is off.
+
 What this script owns it rewrites on every boot. What the user set in Open WebUI is
 kept: an integration switched on or off (External Tools), tool servers and skills of
 their own, starter prompts they edited, and compaction and summary settings they changed.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -44,6 +49,15 @@ DANBOORU_MCP = os.environ.get("DANBOORU_MCP_URL", "http://127.0.0.1:8766/mcp")
 LOCAL_SERVERS = {"civitai": "http://127.0.0.1:8767/mcp"}
 DANBOORU_TOKEN = os.environ.get("DANBOORU_HTTP_TOKEN", "")
 LLM_ID = os.environ.get("LLM_ALIAS", "arthouse-llm")
+#: The LLM this setup brings: the pod's own llama-server, or the one the light image's
+#: .env names. Empty: the user adds a provider in Open WebUI (LLM_URL=none).
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "").strip().rstrip("/")
+LLM_API_KEY = os.environ.get("LLM_API_KEY", "").strip()
+#: "disk": arthouse is installed here, and its skills are files. "mcp": it is on another
+#: machine, and they come as its `skill://<name>/SKILL.md` resources.
+SKILLS_FROM = os.environ.get("ARTHOUSE_SKILLS_FROM", "disk").strip() or "disk"
+#: Seconds between two tries of an arthouse that did not give its skills.
+SKILLS_RETRY = 60
 SKILL = os.environ.get("ARTHOUSE_SKILL", "/workspace/apps/arthouse/skills/generate-image/SKILL.md")
 # The arthouse checkout holds the skill, and next to it the integrations: a skill folder
 # with an integration.json, for a server that arthouse's .mcp.json names.
@@ -115,6 +129,9 @@ context. It replaces the previous summary; the assistant continues from it.
 # Open WebUI decodes its JSON and sends it in the request's body.
 SUMMARY_PARAMS = {"max_tokens": 1200,
                   "custom_params": {"reasoning_budget_tokens": "0"}}
+#: The same for an LLM that is not a llama-server and may refuse that budget: the cap
+#: leaves room for the reasoning the summary then has.
+API_SUMMARY_PARAMS = {"max_tokens": 4096, "custom_params": {}}
 #: What SUMMARY_PARAMS set up to 0.18: taken out of a volume set up then.
 OLD_SUMMARY_CUSTOM = {"chat_template_kwargs": '{"enable_thinking": false}'}
 DEFAULT_ADMIN_EMAIL = "admin@arthouse.local"
@@ -136,6 +153,11 @@ CHAT_RULES = """
   user sees it. Never say this chat cannot show it.
 - A result with `ask_user` (status `needs_yes`) waits for the user's yes: ask it and
   stop.
+"""
+#: Added when arthouse is on another machine and cannot read this chat's attachments: without it the LLM first
+#: tries `import_image`, is refused, and only then opens the page.
+NO_ATTACHMENTS_RULE = """- arthouse cannot open a picture attached in this chat. To work on one, call
+  `ask_for_image` right away: the user picks the picture on that page.
 """
 
 
@@ -311,14 +333,19 @@ def arthouse_auth() -> dict:
     Open WebUI 0.14.0 runs a chat with no session behind it (its timers and some
     automations) without a token, and a "session" connection then fails: arthouse is
     not offered in those runs. The chat image uses neither.
+
+    An arthouse on another machine cannot reach this Open WebUI, so it gets no session:
+    its token is the bearer. The ids still go: by them arthouse tells a yes the user
+    wrote from a call repeated in the same message.
     """
-    if not SHARES_ATTACHMENTS:
-        return {"auth_type": "bearer", "key": ARTHOUSE_TOKEN}
-    return {"auth_type": "session", "key": "", "headers": {
-        "X-Arthouse-Token": ARTHOUSE_TOKEN,
-        "X-Arthouse-Chat-Id": "{{CHAT_ID}}",
-        "X-Arthouse-User-Message-Id": "{{USER_MESSAGE_ID}}",
-    }}
+    ids = {"X-Arthouse-Chat-Id": "{{CHAT_ID}}",
+           "X-Arthouse-User-Message-Id": "{{USER_MESSAGE_ID}}"}
+    if SHARES_ATTACHMENTS:
+        return {"auth_type": "session", "key": "",
+                "headers": {"X-Arthouse-Token": ARTHOUSE_TOKEN, **ids}}
+    if SKILLS_FROM == "mcp":
+        return {"auth_type": "bearer", "key": ARTHOUSE_TOKEN, "headers": ids}
+    return {"auth_type": "bearer", "key": ARTHOUSE_TOKEN}
 
 
 def register_servers(token: str, integrations: list[dict], state: dict) -> None:
@@ -394,18 +421,74 @@ def digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def upsert_model(token: str, integrations: list[dict], state: dict) -> None:
-    system = ""
+class NoSkills(Exception):
+    """arthouse did not give its skills. The message is for the log and the user."""
+
+
+def skills_from_disk() -> list[str]:
     # The video skill comes after the image one, from an arthouse that has it.
+    texts = []
     for path in (SKILL, os.path.join(INTEGRATIONS, "generate-video", "SKILL.md")):
         if path != SKILL and not os.path.exists(path):
             continue
         with open(path, encoding="utf-8") as f:
-            text = f.read()
+            texts.append(f.read())
+    return texts
+
+
+async def _read_skills() -> list[str]:
+    # The MCP SDK is in Open WebUI's venv, which runs this script in the light image;
+    # on the pod it is not needed.
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+    from mcp.shared._httpx_utils import create_mcp_http_client
+
+    headers = {"Authorization": f"Bearer {ARTHOUSE_TOKEN}"}
+    async with create_mcp_http_client(headers=headers) as client, \
+            streamable_http_client(ARTHOUSE_MCP, http_client=client) as streams, \
+            ClientSession(streams[0], streams[1]) as session:
+        await session.initialize()
+        there = {str(r.uri) for r in (await session.list_resources()).resources}
+        wanted = [f"skill://{name}/SKILL.md" for name in ("generate-image", "generate-video")]
+        return [(await session.read_resource(uri)).contents[0].text
+                for uri in wanted if uri in there]
+
+
+def skills_from_mcp() -> list[str]:
+    try:
+        texts = asyncio.run(asyncio.wait_for(_read_skills(), 60))
+    except BaseException as exc:   # the SDK raises groups of whatever went wrong inside
+        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            raise
+        raise NoSkills("arthouse does not answer at ARTHOUSE_MCP_URL: start the pod, and "
+                       "check the address and ARTHOUSE_HTTP_TOKEN") from exc
+    if not texts:
+        raise NoSkills("the arthouse on the pod is too old to give them: start the pod with "
+                       "a newer image")
+    return texts
+
+
+def load_skills() -> list[str]:
+    return skills_from_mcp() if SKILLS_FROM == "mcp" else skills_from_disk()
+
+
+def chat_rules() -> str:
+    return CHAT_RULES + (NO_ATTACHMENTS_RULE if SKILLS_FROM == "mcp" else "")
+
+
+def system_prompt(skills: list[str]) -> str:
+    system = ""
+    for text in skills:
         if text.startswith("---"):
             text = text.split("---", 2)[2].lstrip()
         system += ("\n\n" if system else "") + text.rstrip() + "\n"
-    system += CHAT_RULES
+    return system + chat_rules()
+
+
+def upsert_model(token: str, integrations: list[dict], state: dict,
+                 skills: list[str] | None, note: str = "") -> None:
+    """Create or update the "arthouse" model. `skills` is None when arthouse did not
+    answer: the model keeps the instructions it has, and `note` says so under its name."""
     try:
         old = call("/api/v1/models/model?id=arthouse", token=token) or {}
     except urllib.error.HTTPError:
@@ -453,7 +536,12 @@ def upsert_model(token: str, integrations: list[dict], state: dict) -> None:
         meta["suggestion_prompts"] = prompts or None
         state["suggestions"] = digest(prompts) if prompts else None
 
-    meta.update({"description": "Chat that draws through ComfyUI", "toolIds": tool_ids,
+    if skills is not None:
+        system = system_prompt(skills)
+    else:
+        system = params.get("system") or chat_rules().lstrip()
+    meta.update({"description": "Chat that draws through ComfyUI" + (f" ({note})" if note else ""),
+                 "toolIds": tool_ids,
                  "skillIds": skill_ids, "builtinTools": builtin,
                  "capabilities": caps})
     params.update({"system": system, "function_calling": "native"})
@@ -508,6 +596,26 @@ def set_compaction(token: str, state: dict) -> None:
     print(f"[webui] context compaction at {threshold} of {LLM_CTX} tokens", flush=True)
 
 
+def is_llama_server() -> bool:
+    """Whether the LLM is a llama-server, which knows `reasoning_budget_tokens`; a
+    provider's API may refuse a call that carries it. One that does not answer is taken
+    for a llama-server not started yet: a provider's API is always there."""
+    if LLM_BASE_URL in ("", POD_LLM_URL):
+        return True
+    req = urllib.request.Request(f"{LLM_BASE_URL}/models",
+                                 headers={"Authorization": f"Bearer {LLM_API_KEY or 'none'}"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            models = json.load(r).get("data") or []
+        return any(m.get("owned_by") == "llamacpp" for m in models)
+    except urllib.error.HTTPError as exc:
+        return exc.code >= 500   # still starting, or a proxy in front of it says so
+    except (ValueError, AttributeError):
+        return False
+    except OSError:
+        return True
+
+
 def set_summary_params(token: str, state: dict) -> None:
     """Have Open WebUI's own calls to the LLM (the summary) use SUMMARY_PARAMS.
 
@@ -521,6 +629,11 @@ def set_summary_params(token: str, state: dict) -> None:
     # Our switch from before 0.19 goes in any case, even where the user changed the
     # rest: Qwen4's template refuses every summary call that carries it.
     custom = {k: v for k, v in old_custom.items() if OLD_SUMMARY_CUSTOM.get(k) != v}
+    params = SUMMARY_PARAMS
+    if not is_llama_server():
+        params = API_SUMMARY_PARAMS
+        custom = {k: v for k, v in custom.items()
+                  if SUMMARY_PARAMS["custom_params"].get(k) != v}
     saved = state.get("summary_params")
     if saved is not None and current != saved:
         if custom == old_custom:
@@ -530,45 +643,86 @@ def set_summary_params(token: str, state: dict) -> None:
         print("[webui] summary parameters were changed in Open WebUI, kept; the old "
               "enable_thinking switch is replaced by reasoning_budget_tokens", flush=True)
     else:
-        wanted = {**current, **SUMMARY_PARAMS,
-                  "custom_params": {**custom, **SUMMARY_PARAMS["custom_params"]}}
+        wanted = {**current, **params,
+                  "custom_params": {**custom, **params["custom_params"]}}
     if current != wanted:
         cfg["SYSTEM_MODEL_PARAMS"] = wanted
         call("/api/v1/system_model/config/update", cfg, token)
     state["summary_params"] = wanted
-    print("[webui] summaries without reasoning, at most "
-          f"{SUMMARY_PARAMS['max_tokens']} tokens", flush=True)
+    print(f"[webui] summaries of at most {params['max_tokens']} tokens"
+          + (", without reasoning" if params is SUMMARY_PARAMS else ""), flush=True)
 
 
 POD_LLM_URL = "http://127.0.0.1:8000/v1"
 
 
-def ensure_pod_llm(token: str) -> None:
-    """With the LLM on the pod, its connection must be in Open WebUI's list. Open WebUI
-    reads OPENAI_API_BASE_URL only until the list is saved in its database, so a volume
-    that ran with LLM_URL=none and a provider of its own would never see the pod's LLM
-    again. Added beside the person's connections, never in place of them. The answer
-    holds the keys, so nothing of it is printed."""
-    if os.environ.get("LLM_LOCAL", "yes") != "yes":
-        return
+def plan_connections(cfg: dict, wanted: str, key: str, ours: str) -> tuple[dict | None, str]:
+    """Open WebUI's LLM connections with ours in place (None when nothing changes), and
+    the address that is ours from now on.
+
+    `wanted` is the LLM this setup brings ("" for none) and `ours` the address an earlier
+    boot put there. Ours is replaced where it was, so a volume moved between the pod and
+    a computer does not collect dead addresses. A connection the user added stays: when
+    it has the wanted address it is used as it is, with its own key unless `key` gives
+    one, and never becomes ours. OPENAI_API_CONFIGS is keyed by position, so it moves
+    along when a connection is taken out.
+    """
+    urls = list(cfg.get("OPENAI_API_BASE_URLS") or [])
+    keys = (list(cfg.get("OPENAI_API_KEYS") or []) + [""] * len(urls))[:len(urls)]
+    configs = cfg.get("OPENAI_API_CONFIGS") or {}
+    rows = [[url, keys[i], configs.get(str(i))] for i, url in enumerate(urls)]
+    before = [list(row) for row in rows]
+
+    def at(url: str) -> int | None:
+        return next((i for i, row in enumerate(rows) if url and row[0].rstrip("/") == url), None)
+
+    here, old = at(wanted), at(ours)
+    mine = wanted
+    if here is not None:
+        rows[here][1] = key or rows[here][1] or "none"
+        if wanted != ours:
+            mine = ""
+            if old is not None:
+                del rows[old]
+    elif wanted and old is not None:
+        rows[old] = [wanted, key or "none", None]
+    elif wanted:
+        rows.append([wanted, key or "none", None])
+    elif old is not None:
+        del rows[old]
+    enabled = bool(cfg.get("ENABLE_OPENAI_API"))
+    if rows == before and (enabled or not wanted):
+        return None, mine
+    return {"ENABLE_OPENAI_API": enabled or bool(wanted),
+            "OPENAI_API_BASE_URLS": [row[0] for row in rows],
+            "OPENAI_API_KEYS": [row[1] for row in rows],
+            "OPENAI_API_CONFIGS": {str(i): row[2] for i, row in enumerate(rows)
+                                   if row[2] is not None}}, mine
+
+
+def set_llm_connection(token: str, state: dict) -> None:
+    """Open WebUI reads OPENAI_API_BASE_URL only until its list is saved in the database,
+    so a volume from another boot needs ours put in the list. The answer holds the keys,
+    so nothing of it is printed."""
+    if "llm_url" in state:
+        ours = state["llm_url"]
+    elif state:
+        # Up to 0.19 ours was the pod's and was not written down. Without an LLM to put
+        # in its place, a connection to that address may be one the user added.
+        ours = POD_LLM_URL if LLM_BASE_URL else ""
+    else:
+        ours = LLM_BASE_URL   # a new volume: Open WebUI took it from its environment
     try:
         cfg = call("/openai/config", token=token) or {}
-        urls = list(cfg.get("OPENAI_API_BASE_URLS") or [])
-        if POD_LLM_URL in urls and cfg.get("ENABLE_OPENAI_API"):
-            return
-        keys = list(cfg.get("OPENAI_API_KEYS") or [])
-        keys += [""] * (len(urls) - len(keys))
-        if POD_LLM_URL not in urls:
-            urls.append(POD_LLM_URL)
-            keys.append("none")
-        call("/openai/config/update", {
-            "ENABLE_OPENAI_API": True, "OPENAI_API_BASE_URLS": urls,
-            "OPENAI_API_KEYS": keys[:len(urls)],
-            "OPENAI_API_CONFIGS": cfg.get("OPENAI_API_CONFIGS") or {}}, token)
-        print("[webui] connection to the pod's LLM added", flush=True)
+        plan, ours = plan_connections(cfg, LLM_BASE_URL, LLM_API_KEY, ours)
+        if plan is not None:
+            call("/openai/config/update", plan, token)
+            print(f"[webui] connection to the LLM: {LLM_BASE_URL or 'none of ours'}", flush=True)
+        state["llm_url"] = ours
     except urllib.error.HTTPError as exc:
-        warn(f"could not check the connection to the pod's LLM ({exc.code}); "
-             "add http://127.0.0.1:8000/v1 in Admin > Settings > Connections if it is missing")
+        warn(f"could not check the connection to the LLM ({exc.code}); add "
+             f"{LLM_BASE_URL or 'your provider'} in Admin > Settings > Connections if it is "
+             "missing")
 
 
 def hide_base_model(token: str) -> None:
@@ -590,16 +744,32 @@ def default_to_arthouse(token: str) -> None:
     print("[webui] default model: arthouse", flush=True)
 
 
-def drop_old_models(token: str) -> None:
-    """The model and the hidden LLM entry a volume has from before the rename."""
-    for old in (OLD_NAME, f"{OLD_NAME}-llm"):
-        if old == LLM_ID:
+def drop_old_models(token: str, last_llm: str = "") -> None:
+    """The model and the hidden LLM entry a volume has from before the rename, and the
+    hidden entry of the LLM of the last boot when LLM_ALIAS names another one now."""
+    for old in (OLD_NAME, f"{OLD_NAME}-llm", last_llm):
+        if not old or old == LLM_ID:
             continue
         try:
             call("/api/v1/models/model/delete", {"id": old}, token)
             print(f"[webui] removed the old model '{old}'", flush=True)
         except urllib.error.HTTPError:
             pass
+
+
+def set_up(token: str, skills: list[str] | None, note: str = "") -> None:
+    state, integrations = load_state(), load_integrations()
+    last_llm = state.get("pod_llm") or ""
+    set_llm_connection(token, state)
+    register_servers(token, integrations, state)
+    upsert_skills(token, integrations)
+    upsert_model(token, integrations, state, skills, note)
+    set_compaction(token, state)
+    set_summary_params(token, state)
+    save_state(state)
+    hide_base_model(token)
+    default_to_arthouse(token)
+    drop_old_models(token, last_llm)
 
 
 def main() -> None:
@@ -619,23 +789,30 @@ def main() -> None:
         print("[webui] ready (setup skipped)", flush=True)
         return
     close_signup(token)
-    state, integrations = load_state(), load_integrations()
-    ensure_pod_llm(token)
-    register_servers(token, integrations, state)
-    upsert_skills(token, integrations)
-    upsert_model(token, integrations, state)
-    set_compaction(token, state)
-    set_summary_params(token, state)
-    save_state(state)
-    hide_base_model(token)
-    default_to_arthouse(token)
-    drop_old_models(token)
-    print("[webui] ready", flush=True)
+    said = ""
+    while True:
+        try:
+            skills = load_skills()
+        except NoSkills as exc:
+            # The chat opens without them, and they are asked for until they come: the
+            # chat's computer is often on before the pod.
+            if str(exc) != said:
+                said = str(exc)
+                warn(f"no instructions from arthouse: {said}. Trying again every "
+                     f"{SKILLS_RETRY} s.")
+                set_up(token, None, f"without arthouse's instructions yet: {said}")
+                print("[webui] ready (waiting for arthouse)", flush=True)
+            time.sleep(SKILLS_RETRY)
+            continue
+        set_up(token, skills)
+        print("[webui] ready", flush=True)
+        return
 
 
 if __name__ == "__main__":
     try:
-        main()
+        # "credentials": only make the admin's password, before Open WebUI starts.
+        admin_credentials() if sys.argv[1:] == ["credentials"] else main()
     except urllib.error.HTTPError as exc:
         # The path only: an answer can carry keys, a query string a token.
         sys.exit(f"[webui] {exc.code} on {urllib.parse.urlsplit(exc.url).path}")

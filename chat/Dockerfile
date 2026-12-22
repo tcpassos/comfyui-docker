@@ -61,58 +61,19 @@ RUN echo /usr/local/lib/python3.12/dist-packages/nvidia/cu13/lib > /etc/ld.so.co
     && ldd /usr/local/bin/llama-server | grep -q "libcudart.so.13 => /" \
     && ldd /usr/local/bin/llama-server | grep -q "libcublas.so.13 => /"
 
-# Open WebUI in its own venv, with CPU-only torch: the GPU belongs to ComfyUI and
-# the LLM, and Open WebUI only uses torch for its local embedding model.
-# The base sets UV_SYSTEM_PYTHON=1, so name the venv's python explicitly: without
-# it uv installs into the system python, over ComfyUI's CUDA torch.
-RUN uv venv /opt/open-webui --python 3.12 \
-    && uv pip install --python /opt/open-webui/bin/python --no-cache \
-        --index-url https://download.pytorch.org/whl/cpu torch \
-    && uv pip install --python /opt/open-webui/bin/python --no-cache \
-        "open-webui==${OPEN_WEBUI_VERSION}" \
-    && /opt/open-webui/bin/python -c "import open_webui" \
-    && python3 -c "import torch; assert torch.version.cuda, 'system torch lost CUDA'"
-
-# Show the MCP servers' progress (arthouse's "Step 12 of 20") as the status line
-# under the reply. Fails the build if this Open WebUI version no longer matches.
-# The patched files are compiled, not imported: importing Open WebUI's modules needs
-# WEBUI_SECRET_KEY and a data folder, which the build has neither of.
-COPY patches/open-webui-progress.py /tmp/open-webui-progress.py
-RUN /opt/open-webui/bin/python /tmp/open-webui-progress.py \
-        /opt/open-webui/lib/python3.12/site-packages/open_webui \
-    && /opt/open-webui/bin/python -m py_compile \
-        /opt/open-webui/lib/python3.12/site-packages/open_webui/utils/middleware.py \
-        /opt/open-webui/lib/python3.12/site-packages/open_webui/utils/mcp/client.py \
-    && rm /tmp/open-webui-progress.py
-
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 RUN node --version
 
-# MCP App pages (the mask painter, the timeline) call their own page-only tools
-# (`visibility: ["app"]`) on every click; Open WebUI asks "Tool call" for each one.
-# Skip that dialog for those tools only: tools the model can call still ask, and
-# downloads still ask. A message a page sends to the chat skips its own dialog only
-# for arthouse's pages (OPEN_WEBUI_TRUSTED_APP_MESSAGES); other servers' pages ask. Fails the build if this Open WebUI
-# version no longer matches. The checks after it confirm both edits are in and that
-# the patched frontend chunk still parses (as a module: plain --check skips ESM).
-COPY patches/open-webui-app-tools.py /tmp/open-webui-app-tools.py
-RUN /opt/open-webui/bin/python /tmp/open-webui-app-tools.py \
-        /opt/open-webui/lib/python3.12/site-packages/open_webui \
-    && /opt/open-webui/bin/python -m py_compile \
-        /opt/open-webui/lib/python3.12/site-packages/open_webui/routers/tools.py \
-    && grep -q "'app_tools': sorted(" \
-        /opt/open-webui/lib/python3.12/site-packages/open_webui/routers/tools.py \
-    && grep -q "'trusted_messages': server_id in" \
-        /opt/open-webui/lib/python3.12/site-packages/open_webui/routers/tools.py \
-    && chunk=$(grep -l '.app_tools||\[\]).includes(' \
-        /opt/open-webui/lib/python3.12/site-packages/open_webui/frontend/_app/immutable/chunks/*.js) \
-    && [ -n "$chunk" ] \
-    && grep -q '.trusted_messages&&!await' "$chunk" \
-    && node --check --input-type=module < "$chunk" \
-    && rm /tmp/open-webui-app-tools.py
+# Open WebUI in its own venv, with its patches (shared with lite/Dockerfile). ComfyUI's
+# torch must come out of it as it was.
+COPY install-open-webui.sh patches/ /tmp/open-webui/
+RUN bash /tmp/open-webui/install-open-webui.sh "${OPEN_WEBUI_VERSION}" /tmp/open-webui \
+    && python3 -c "import torch; assert torch.version.cuda, 'system torch lost CUDA'" \
+    && rm -r /tmp/open-webui
 
 COPY fetch-model.py /usr/local/bin/arthouse-fetch-model
 COPY provision-webui.py /usr/local/bin/arthouse-provision-webui
+COPY run-open-webui.sh /usr/local/bin/arthouse-run-open-webui
 COPY start.sh /usr/local/bin/arthouse-stack-start
 COPY install-apps.sh /usr/local/bin/arthouse-install-apps
 COPY nginx-stack.conf nginx-waiting.conf nginx-arthouse.conf arthouse-routes.conf arthouse-mcp.conf /opt/arthouse-stack/
@@ -130,7 +91,8 @@ RUN for routes in plain mcp; do \
     done \
     && cp /opt/arthouse-stack/arthouse-routes.conf /etc/nginx/arthouse-routes.conf
 RUN chmod +x /usr/local/bin/arthouse-fetch-model /usr/local/bin/arthouse-provision-webui \
-              /usr/local/bin/arthouse-stack-start /usr/local/bin/arthouse-install-apps
+              /usr/local/bin/arthouse-stack-start /usr/local/bin/arthouse-install-apps \
+              /usr/local/bin/arthouse-run-open-webui
 
 # SageAttention speeds up the video models. The base entrypoint installs it on boot
 # (INSTALL_SAGE) and then starts ComfyUI. ComfyUI exits at start when told to use it
