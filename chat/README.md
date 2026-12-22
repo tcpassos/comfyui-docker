@@ -306,14 +306,14 @@ a restart, not a new image:
   LLM follows. Nothing names the model here: arthouse uses the one whose files the config
   installed. With the files of more than one, the LLM chooses by what was asked, and
   the user can name the model.
-- **mcp-danbooru** ([tcpassos/mcp-danbooru-characters](https://github.com/tcpassos/mcp-danbooru-characters))
-  serves Danbooru tags and character lookups, filtered to appearance and ordinary
-  clothing.
+- **mcp-danbooru** ([tcpassos/mcp-danbooru](https://github.com/tcpassos/mcp-danbooru))
+  serves Danbooru tags and character lookups (a character's usual appearance and
+  outfit).
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `ARTHOUSE_REF`, `ARTHOUSE_REPO` | the release's tag (`v0.19.0`), `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
-| `DANBOORU_REF`, `DANBOORU_REPO` | `master`, `https://github.com/tcpassos/mcp-danbooru-characters` | mcp-danbooru version installed on boot |
+| `DANBOORU_REF`, `DANBOORU_REPO` | `v0.2.0`, `https://github.com/tcpassos/mcp-danbooru` | mcp-danbooru version installed on boot: branch, tag or commit. Images up to 0.19.0 use `master`, which stays frozen at 0.1.0 (the last version named `mcp-danbooru-characters`) |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level saved in the `CIVITAI_TOKEN` account, instead of what anyone sees |
 | `ARTHOUSE_RENDER_WAIT` | `90` | Seconds a render waits before answering "running" |
 | `STACK_PORT` | `8080` | The chat's port |
@@ -324,7 +324,7 @@ Each image release pins its defaults:
 |---|---|---|---|---|
 | `comfyui-cloud-chat:0.19.0` | `v0.19.0` (template and image default) | 0.14.0 | v1.2.0 | `master` |
 | `comfyui-cloud-chat:0.18.1` | `v0.18.1` (template; image default `main`) | 0.14.0 | v1.1.0 | `master` |
-| next | its release tag (image default too) | 0.14.0 | see `LLAMA_CPP_REF` | `master` |
+| next | its release tag (image default too) | 0.14.0 | see `LLAMA_CPP_REF` | `v0.2.0` |
 
 On every boot, `arthouse-install-apps` resolves `ARTHOUSE_REF` and `DANBOORU_REF` to a commit
 and installs each into `/workspace/apps/`, unless that commit is already there. The
