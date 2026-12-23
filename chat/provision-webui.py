@@ -100,6 +100,9 @@ context. It replaces the previous summary; the assistant continues from it.
 - Keep exactly: generation ids, file names, the model package and LoRAs in use, the
   names of characters, styles and places, sizes and settings the user chose, the user's
   preferences and decisions, and the task in progress or the next step.
+- Write one bullet "Guides to read again before the next prompt:" with each get_guide
+  call to repeat, package and topic: the guides and parts read so far, and the parts
+  about LoRAs or model files in use. Their text is gone, and the assistant needs it.
 - Do not copy guides, tool descriptions, tool-result JSON or whole prompts: a generation
   id is enough to look a prompt up again.
 - Do not invent details.
