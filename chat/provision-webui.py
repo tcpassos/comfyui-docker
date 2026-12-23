@@ -151,8 +151,6 @@ CHAT_RULES = """
   `![](sheet_url)` and give the video as a link, `[Watch the video](video_url)`.
 - When a result says a page (the scene editor, the player) is on screen, it is: the
   user sees it. Never say this chat cannot show it.
-- A result with `ask_user` (status `needs_yes`) waits for the user's yes: ask it and
-  stop.
 """
 #: Added when arthouse is on another machine and cannot read this chat's attachments: without it the LLM first
 #: tries `import_image`, is refused, and only then opens the page.
