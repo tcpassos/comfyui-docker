@@ -55,7 +55,7 @@ the next start; connections you added in Open WebUI stay.
 the same `.env`, where you set the folder of llama.cpp and the model's files. Set
 `LLM_API_KEY` too: without a key, a web page open in your browser could use the LLM.
 
-The model is the pod's default at 3 bits,
+The model is the pod's default,
 [Qwen4-35B-A3B abliterated, `unsloth/UD-IQ3_XXS`](https://huggingface.co/huihui-ai/Huihui-Qwen4-35B-A3B-abliterated-GGUF/tree/main/unsloth/UD-IQ3_XXS)
 (two files, 28.7 GB, side by side) and `unsloth/mmproj-BF16.gguf`. Measured on 2026-12-21
 on an RTX 3070 8 GB limited to 100 W, with a Ryzen 5 9600X and 32 GB of DDR5-4800:

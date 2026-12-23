@@ -1,7 +1,27 @@
 {
   "schemaVersion": 1,
-  "template_default": "huihui-qwen4-35b-a3b-abliterated",
+  "template_default": "huihui-qwen4-35b-a3b-abliterated-iq3",
   "presets": [
+    {
+      "id": "huihui-qwen4-35b-a3b-abliterated-iq3",
+      "file": "huihui-qwen4-35b-a3b-abliterated-iq3.env",
+      "label": "Huihui Qwen4 35B-A3B (Q3, vision)",
+      "note": "Abliterated: its refusals depend on the chat's instructions only. Answers 2 conversations at once.",
+      "disk_gb": 29.6,
+      "vram_gb": 21,
+      "ram_gb": 11,
+      "tested_on": "RTX A5000 (24 GB), 2026-12-23"
+    },
+    {
+      "id": "huihui-inkling-2-mini-abliterated",
+      "file": "huihui-inkling-2-mini-abliterated.env",
+      "label": "Huihui Inkling 2 Mini (Q3, vision)",
+      "note": "Abliterated: its refusals depend on the chat's instructions only. The lightest one, best in English; answers 1 conversation at a time.",
+      "disk_gb": 12.1,
+      "vram_gb": 14,
+      "ram_gb": 4,
+      "tested_on": "RTX A5000 (24 GB), 2026-12-23"
+    },
     {
       "id": "huihui-qwen4-35b-a3b-abliterated",
       "file": "huihui-qwen4-35b-a3b-abliterated.env",
@@ -9,15 +29,7 @@
       "note": "Abliterated: its refusals depend on the chat's instructions only. Answers 4 conversations at once.",
       "disk_gb": 37.1,
       "vram_gb": 31,
-      "tested_on": "A40 (48 GB), 2026-12-21"
-    },
-    {
-      "id": "huihui-qwen3.8-27b-abliterated",
-      "file": "huihui-qwen3.8-27b-abliterated.env",
-      "label": "Huihui Qwen3.8 27B (Q4, vision)",
-      "note": "Abliterated: its refusals depend on the chat's instructions only. Slower; answers 2 conversations at once.",
-      "disk_gb": 18.3,
-      "vram_gb": 25,
+      "ram_gb": 11,
       "tested_on": "A40 (48 GB), 2026-12-21"
     }
   ]

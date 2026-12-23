@@ -5,7 +5,7 @@ before, on port 8188. The chat is on port 8080: you describe the scene in plain 
 LLM writes the prompt, renders the image in ComfyUI, checks the preview and fixes what
 came out different.
 
-Image: `tcpassos/comfyui-cloud-chat:0.21.1`, built on `tcpassos/comfyui-cloud`.
+Image: `tcpassos/comfyui-cloud-chat:0.22.0`, built on `tcpassos/comfyui-cloud`.
 This page has what you need to start. The rest is in the
 [full guide](https://github.com/tcpassos/comfyui-docker/blob/master/chat/GUIDE.md).
 
@@ -40,8 +40,8 @@ This page has what you need to start. The rest is in the
 |---|---|
 | **Recommended (48 GB)** | A40, RTX A6000, L40, L40S, RTX 6000 Ada, RTX PRO 5000 |
 | Work, but expensive for this | A100 80 GB, H100, RTX PRO 6000 |
-| Not tested | RTX 5090 (32 GB): the default LLM alone takes ~31 GB; the 27B preset may fit |
-| Not enough for the default LLM | cards with 24 GB or less |
+| Not tested | RTX 5090 (32 GB): the default LLM takes ~21 GB, and the rest is left for the images |
+| Not enough for the default LLM and the images | cards with 24 GB or less; the lighter LLM (~14 GB) may fit ([how](https://github.com/tcpassos/comfyui-docker/blob/master/chat/GUIDE.md#changing-the-llm)) |
 | Not supported | V100, RTX 20xx, T4 |
 
 Needs CUDA 13.0 or newer on the host.
@@ -122,7 +122,7 @@ To pay less for storage, keep the models on a global volume, with a larger conta
 | Port 8080 does not open | `/workspace/logs/provision.log` and `open-webui.log`. The port only opens after the chat is set up |
 | The chat answers but does not generate an image | `/workspace/logs/arthouse.log` and `comfyforge-boot.log` (image model missing?) |
 | The LLM does not start | `/workspace/logs/fetch.log` (download or hash) and `llama.log` (VRAM) |
-| The LLM's download stops for lack of space | With a global volume, the container disk is too small. Otherwise, too many models on the volume, or one from before 0.19 that still has the earlier LLM: [what to do](https://github.com/tcpassos/comfyui-docker/blob/master/chat/GUIDE.md#upgrading-a-volume-from-018) |
+| The LLM's download stops for lack of space | With a global volume, the container disk is too small. Otherwise, too many models on the volume, or one that still has an earlier LLM: [what to do](https://github.com/tcpassos/comfyui-docker/blob/master/chat/GUIDE.md#upgrading-a-volume-that-has-an-earlier-llm) |
 | The pod restarts right at the start | Pod logs: `LLM_URL` missing, `CHAT=off` without `ARTHOUSE_HTTP_TOKEN`, a secret that was not found, a `COMFYUI_TOKEN` that is too short, `CONFIG_URL` missing on a new volume, or the arthouse install failed (`/workspace/logs/install.log`) |
 | ComfyUI asks for a password | Type the chat's (or `COMFYUI_TOKEN`, when set). When the pod generated a token, the ready-made link is in the Logs |
 | ComfyUI says "Too many sign-in attempts" | Wait a minute. A browser already signed in is not affected |
