@@ -162,9 +162,12 @@ Keep the models on a **global volume** (any data center, first 100 GB free) and 
 **10 GB network volume** for the rest. The pod finds the global volume on its own and puts
 the models there; chats, gallery and settings stay on the network volume. With a global
 volume alone, chats and the gallery are lost when the pod stops. At each boot the pod
-copies the models to its container disk in the background, so give it a container disk of
-the models plus the largest model plus about 35 GB; a model not copied yet takes a few
-minutes more to load the first time.
+copies the models to its container disk in the background; a model not copied yet takes a
+few minutes more to load the first time. The chat's LLM does not go to the global volume:
+each new pod downloads it (~37 GB) to the container disk. So give the pod a container disk
+of the LLM plus the models plus the largest model plus about 35 GB. A pod made with the
+template's 40 GB has no room for the LLM: raise its container disk before you attach a
+global volume.
 
 ## Pinned models and LoRAs with comfyforge
 

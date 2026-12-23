@@ -218,7 +218,7 @@ and being restarted.
 
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.21.0 chat
+docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.21.1 chat
 ```
 
 Run it outside Runpod with the preset and a config:
@@ -228,7 +228,7 @@ docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
     --env-file chat/presets/huihui-qwen4-35b-a3b-abliterated.env \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/arthouse/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
-    tcpassos/comfyui-cloud-chat:0.21.0
+    tcpassos/comfyui-cloud-chat:0.21.1
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.2.0`), `CUDA_ARCHS` (default
@@ -249,7 +249,7 @@ Versions up to 0.3.1 were published as `tcpassos/easel-stack`.
 |---|---|
 | GPU | 48 GB (A40, RTX A6000, L40S, RTX 6000 Ada), CUDA ≥ 13.0 |
 | Ports | `8080/http` (chat), `8188/http` (ComfyUI) |
-| Container disk | 40 GB |
+| Container disk | 40 GB; with the models on a global volume, more (see [Files on the volume](#files-on-the-volume)) |
 | Volume | 60 GB at `/workspace`, or a global volume for the models plus a 10 GB network volume for the data (see below) |
 
 Open `https://<pod id>-8080.proxy.runpod.net`, sign in, and ask for an image.
@@ -325,6 +325,7 @@ Each image release pins its defaults:
 
 | Image | arthouse (`ARTHOUSE_REF`) | Open WebUI | llama.cpp | mcp-danbooru |
 |---|---|---|---|---|
+| `comfyui-cloud-chat:0.21.1` (with the models on a global volume, the LLM stays on the container's disk) | `v0.21.0` (template and image default) | 0.14.0 | v1.2.0 | `v0.2.0` |
 | `comfyui-cloud-chat:0.21.0`, `arthouse-chat:0.21.0` | `v0.21.0` (template and image default) | 0.14.0 | v1.2.0 (not in `arthouse-chat`) | `v0.2.0` |
 | `comfyui-cloud-chat:0.20.0` | `v0.20.0` (template and image default) | 0.14.0 | v1.2.0 | `v0.2.0` |
 | `comfyui-cloud-chat:0.19.0` | `v0.19.0` (template and image default) | 0.14.0 | v1.2.0 | `master` |
@@ -364,7 +365,7 @@ secret key.
 /workspace/comfyforge-boot.log   ComfyUI provisioning (from the base image)
 ```
 
-The models (the LLM included) can live on a Runpod global volume instead, which mounts
+ComfyUI's models can live on a Runpod global volume instead, which mounts
 in any data center and is free up to 100 GB: attach it together with a small network
 volume, and the pod finds it on its own and keeps the models there
 (`/workspace/models` becomes a link to `/workspace-global/models`). Chats, gallery and
@@ -372,7 +373,11 @@ settings stay on the network volume. A global volume alone also works, but then 
 are lost when the pod stops, and the waiting page says so. ComfyUI loads models slowly
 straight from a global volume (it reads them in small pieces over the network), so the
 pod copies them to the container's disk in the background at each boot,
-the config's models first, and ComfyUI reads that copy: give the pod a container disk
-of the models plus the largest model plus about 35 GB. A model not copied yet still loads from the
+the config's models first, and ComfyUI reads that copy. The LLM never goes to the global
+volume: it is downloaded to the container's disk (`/var/tmp/comfy-scratch/llm`) by each
+new pod, because llama-server reads the file while it answers too. Give the pod a
+container disk of the LLM (~37 GB with the default preset) plus the models plus the
+largest model plus about 35 GB; without room for the LLM, the chat does not start and the
+waiting page says so. A model not copied yet still loads from the
 global volume, a few minutes slower for a video model. See
 [Storage](../README.md#storage-models-and-data) in the base README.

@@ -196,7 +196,8 @@ if [[ -n "$COMFY_MODELS_OBJECT_STORE" ]]; then
     scratch_kb=$(df -P "$COMFY_SCRATCH_DIR" 2>/dev/null | awk 'NR==2 {print $4}')
     if [[ -n "$scratch_kb" ]] && (( scratch_kb / 1024 / 1024 < 30 )); then
         warn "Only $(( scratch_kb / 1024 / 1024 )) GB free on the container's disk: a model"
-        warn "file larger than that cannot be downloaded. 40 GB+ recommended."
+        warn "file larger than that cannot be downloaded, and few are copied here. See"
+        warn "\"Storage\" in the README for the size to give it."
     fi
 elif [[ "$MODELS_DIR" != "$WORKSPACE/models" ]]; then
     check_disk "$MODELS_DIR" "Models" 5
@@ -311,7 +312,7 @@ fi
 # Models on an object store (a Runpod global volume) load several times slower than
 # from a local disk: ComfyUI reads each layer in small pieces when it is first used,
 # and every piece goes over the network. comfy-model-cache keeps a copy on the
-# container's disk, read front to back, and ComfyUI looks there first (its own
+# container's disk, read in large pieces, and ComfyUI looks there first (its own
 # extra_model_paths mechanism); a file not copied yet still loads from the store.
 # COMFY_MODEL_CACHE: auto (default: on with an object store), on, off.
 COMFY_MODEL_CACHE="${COMFY_MODEL_CACHE:-auto}"
