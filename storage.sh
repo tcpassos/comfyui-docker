@@ -20,8 +20,9 @@
 #                           (a warning says so; COMFY_STORAGE_NOTE=ephemeral-data,
 #                           also set on a Runpod pod with no volume at /workspace).
 #                       manual uses MODELS_DIR and WORKSPACE as given.
-#    COMFY_SCRATCH_DIR  The container's disk, for downloads that go to an object store
-#                       (default /var/tmp/comfy-scratch).
+#    COMFY_SCRATCH_DIR  The container's disk, for downloads that go to an object store,
+#                       and for the chat's LLM, which stays there instead of going to
+#                       one (default /var/tmp/comfy-scratch).
 #
 #  A global volume is object storage behind a mount: no hard links, file locks,
 #  permission bits or atomic rename. It is told apart from a network volume or the
