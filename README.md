@@ -33,7 +33,7 @@ A second image, `tcpassos/comfyui-cloud-chat`, is this one plus a chat that draw
 
 ## Storage: models and data
 
-Models are a cache: everything in the models folder comes back from `config.json` at the next boot. Everything else under `/workspace` (outputs, workflows, nodes, tokens, the chat's data) needs a regular disk. So the models may live somewhere else, and `/workspace/models` becomes a link to that folder:
+Models are a cache: everything in the models folder comes back from `config.json` at the next boot, except a model deleted for another one: `.replaced.json` in that folder (`{"<folder>/<file>": "<folder>/<other file>"}`, written by arthouse when the chat deletes a model) names files that are not downloaded while the other file is there. Everything else under `/workspace` (outputs, workflows, nodes, tokens, the chat's data) needs a regular disk. So the models may live somewhere else, and `/workspace/models` becomes a link to that folder:
 
 | Setup | Models | Data | Notes |
 |---|---|---|---|

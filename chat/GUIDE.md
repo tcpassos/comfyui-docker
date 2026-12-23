@@ -20,6 +20,10 @@ There is no variable for which model to use: with more than one installed, the c
 picks by the request (anime goes to Anima, photos to Krea 2) and uses the one you name.
 The published link **expires** in 30 days.
 
+A version of a model from Civitai or Hugging Face can take a model's place from the chat:
+paste its link and ask to use it. After a try, the chat can delete the old one to free the
+room. With the models on a Global volume, the next pod starts with the same choice.
+
 ## Video
 
 The chat also makes **video from an image** (Wan 2.2, in clips of up to 5 seconds that
