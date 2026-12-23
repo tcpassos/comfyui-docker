@@ -111,7 +111,7 @@ RUN grep -Eq '^ *(env .* )?python3 main\.py \\$' /usr/local/bin/comfy-entrypoint
 ENV STACK_PORT=8080 \
     INSTALL_SAGE=true \
     ARTHOUSE_REPO=https://github.com/tcpassos/arthouse \
-    ARTHOUSE_REF=v0.22.0 \
+    ARTHOUSE_REF=v0.23.0 \
     DANBOORU_REPO=https://github.com/tcpassos/mcp-danbooru \
     DANBOORU_REF=v0.2.0 \
     FASTEMBED_CACHE_PATH=/workspace/fastembed-cache

@@ -218,7 +218,7 @@ and being restarted.
 
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.22.0 chat
+docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.23.0 chat
 ```
 
 Run it outside Runpod with the preset and a config:
@@ -228,7 +228,7 @@ docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
     --env-file chat/presets/huihui-qwen4-35b-a3b-abliterated-iq3.env \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/arthouse/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
-    tcpassos/comfyui-cloud-chat:0.22.0
+    tcpassos/comfyui-cloud-chat:0.23.0
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.2.0`), `CUDA_ARCHS` (default
@@ -315,7 +315,7 @@ a restart, not a new image:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ARTHOUSE_REF`, `ARTHOUSE_REPO` | the release's tag (`v0.22.0`), `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
+| `ARTHOUSE_REF`, `ARTHOUSE_REPO` | the release's tag (`v0.23.0`), `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
 | `DANBOORU_REF`, `DANBOORU_REPO` | `v0.2.0`, `https://github.com/tcpassos/mcp-danbooru` | mcp-danbooru version installed on boot: branch, tag or commit. Images up to 0.19.0 use `master`, which stays frozen at 0.1.0 (the last version named `mcp-danbooru-characters`) |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level saved in the `CIVITAI_TOKEN` account, instead of what anyone sees |
 | `ARTHOUSE_RENDER_WAIT` | `90` | Seconds a render waits before answering "running" |
@@ -325,6 +325,7 @@ Each image release pins its defaults:
 
 | Image | arthouse (`ARTHOUSE_REF`) | Open WebUI | llama.cpp | mcp-danbooru |
 |---|---|---|---|---|
+| `comfyui-cloud-chat:0.23.0`, `arthouse-chat:0.23.0` (a model deleted from the chat stays deleted; on an older image, even with this arthouse, the next boot downloads it again) | `v0.23.0` (template and image default) | 0.14.0 | v1.2.0 (not in `arthouse-chat`) | `v0.2.0` |
 | `comfyui-cloud-chat:0.22.0`, `arthouse-chat:0.22.0` | `v0.22.0` (template and image default) | 0.14.0 | v1.2.0 (not in `arthouse-chat`) | `v0.2.0` |
 | `comfyui-cloud-chat:0.21.1` (with the models on a global volume, the LLM stays on the container's disk) | `v0.21.0` (template and image default) | 0.14.0 | v1.2.0 | `v0.2.0` |
 | `comfyui-cloud-chat:0.21.0`, `arthouse-chat:0.21.0` | `v0.21.0` (template and image default) | 0.14.0 | v1.2.0 (not in `arthouse-chat`) | `v0.2.0` |

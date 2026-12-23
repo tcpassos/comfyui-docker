@@ -5,7 +5,7 @@ before, on port 8188. The chat is on port 8080: you describe the scene in plain 
 LLM writes the prompt, renders the image in ComfyUI, checks the preview and fixes what
 came out different.
 
-Image: `tcpassos/comfyui-cloud-chat:0.22.0`, built on `tcpassos/comfyui-cloud`.
+Image: `tcpassos/comfyui-cloud-chat:0.23.0`, built on `tcpassos/comfyui-cloud`.
 This page has what you need to start. The rest is in the
 [full guide](https://github.com/tcpassos/comfyui-docker/blob/master/chat/GUIDE.md).
 
@@ -32,6 +32,8 @@ This page has what you need to start. The rest is in the
 - Variations side by side, or a numbered sheet of images of the same character.
 - A new image that follows the pose or the depth of an earlier one or, with Anima, its
   line art or a sketch you draw in the chat.
+- Another version of a model, from its Civitai or Hugging Face link, in the place of the
+  one the pod came with.
 - Video, once a video model is installed (see below).
 
 ## GPUs
@@ -90,6 +92,9 @@ confirm.
   boot, accept the terms at
   [Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) with the account of
   `HF_TOKEN`.
+- **MiniMax H3:** video with sound, from an image or a prompt. About 37 GB. Its
+  [licence](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) does not cover
+  the EU, the UK, South Korea or the US.
 
 The template's 60 GB volume **cannot hold** a video model: create the pod with 110 GB for
 one, or 150 GB for both.
