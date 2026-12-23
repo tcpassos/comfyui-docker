@@ -75,6 +75,8 @@ COPY fetch-model.py /usr/local/bin/arthouse-fetch-model
 COPY provision-webui.py /usr/local/bin/arthouse-provision-webui
 COPY run-open-webui.sh /usr/local/bin/arthouse-run-open-webui
 COPY start.sh /usr/local/bin/arthouse-stack-start
+COPY llm-config.sh /opt/arthouse-stack/llm-config.sh
+COPY presets/ /opt/arthouse-stack/presets/
 COPY install-apps.sh /usr/local/bin/arthouse-install-apps
 COPY nginx-stack.conf nginx-waiting.conf nginx-arthouse.conf arthouse-routes.conf arthouse-mcp.conf /opt/arthouse-stack/
 COPY waiting.html /opt/arthouse-stack/waiting/index.html
@@ -98,16 +100,18 @@ RUN chmod +x /usr/local/bin/arthouse-fetch-model /usr/local/bin/arthouse-provisi
 # (INSTALL_SAGE) and then starts ComfyUI. ComfyUI exits at start when told to use it
 # and the package is not there, so the flag is added at that point, only when the
 # import ComfyUI itself makes works. The build fails if the base entrypoint no longer
-# has the line this goes in front of.
+# has the line this goes in front of, or if the base is too old to bring comfy-config,
+# which start.sh reads the chat's settings with.
 COPY sage-flag.sh /opt/arthouse-stack/sage-flag.sh
-RUN grep -Eq '^ *(env .* )?python3 main\.py \\$' /usr/local/bin/comfy-entrypoint \
+RUN test -f /usr/local/lib/comfy-config.sh \
+    && grep -Eq '^ *(env .* )?python3 main\.py \\$' /usr/local/bin/comfy-entrypoint \
     && sed -Ei '/^ *(env .* )?python3 main\.py \\$/i source /opt/arthouse-stack/sage-flag.sh' \
         /usr/local/bin/comfy-entrypoint \
     && bash -n /usr/local/bin/comfy-entrypoint
 
-# The image names no LLM and no image model. LLM_URL (and MMPROJ_URL, LLM_SHA256,
-# LLM_CTX, LLM_PARALLEL, LLM_EXTRA_ARGS) come from the template or from a file in presets/; what
-# ComfyUI installs comes from the config, as in the base image.
+# The LLM comes from the environment, else from the config's "chat" block, else from the
+# default of presets/ (llm-config.sh). The image names no image model: what ComfyUI
+# installs comes from the config, as in the base image.
 ENV STACK_PORT=8080 \
     INSTALL_SAGE=true \
     ARTHOUSE_REPO=https://github.com/tcpassos/arthouse \

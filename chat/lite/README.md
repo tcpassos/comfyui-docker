@@ -16,8 +16,8 @@ computer and open with the pod off; only drawing needs the pod.
 
 ## Start
 
-1. **The pod.** Deploy comfyui-cloud-chat with `CHAT=off` and `ARTHOUSE_HTTP_TOKEN` from a
-   Runpod secret ([how](../README.md#arthouse-for-a-client-outside-the-pod)). Its arthouse
+1. **The pod.** Deploy comfyui-cloud-chat with `CHAT=off` (comfyforge.app writes it in the
+   config when you choose your own app) and `ARTHOUSE_HTTP_TOKEN` from a Runpod secret ([how](../README.md#arthouse-for-a-client-outside-the-pod)). Its arthouse
    must be the one of this release or newer.
 2. **Docker.** Install [Docker Desktop](https://docs.docker.com/desktop/) (with Docker
    Compose 2.30 or newer). Put

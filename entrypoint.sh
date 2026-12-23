@@ -51,7 +51,7 @@ COMFY_AUTH_MODE="${COMFYUI_AUTH_MODE:-token}"
 # of the environment of everything this script starts.
 COMFY_CHAT_TOKEN="${COMFYUI_CHAT_TOKEN:-}"; unset COMFYUI_CHAT_TOKEN
 # Also from chat/start.sh: why the chat's password is not used here, when it is not
-# (unresolved, unreadable, missing, chat-off), for the sign-in page to say.
+# (unreadable, missing, chat-off), for the sign-in page to say.
 COMFY_CHAT_NOTE="${COMFYUI_CHAT_PASSWORD_NOTE:-}"; unset COMFYUI_CHAT_PASSWORD_NOTE
 COMFY_TOKEN_FILE="${WORKSPACE}/.comfyui-token"
 case "$COMFY_AUTH_MODE" in
@@ -118,12 +118,6 @@ case "$COMFY_AUTH_MODE" in
         exit 1
         ;;
 esac
-
-# ----- Fix DNS if needed (RunPod sometimes ships with broken DNS) ------------
-if ! getent hosts huggingface.co >/dev/null 2>&1; then
-    warn "DNS cannot resolve huggingface.co — applying 8.8.8.8/1.1.1.1"
-    echo -e "nameserver 8.8.8.8\nnameserver 1.1.1.1" > /etc/resolv.conf
-fi
 
 # ----- SSH (Vast.ai compatibility) -------------------------------------------
 # RunPod injects authorized_keys via its own template wrapper. Vast.ai expects
@@ -266,47 +260,11 @@ if [[ -x /usr/local/bin/comfy-merge-preinstalled ]]; then
     /usr/local/bin/comfy-merge-preinstalled || warn "Preinstalled merge reported issues — continuing"
 fi
 
-# Provision config.json if it does not exist on the volume yet.
-# This image requires a config — supply one in exactly one of these ways:
-#   1. CONFIG_URL (env)              — explicit user override, always wins
-#                                      (re-downloaded on every boot; volume
-#                                       copy is overwritten only when contents
-#                                       differ, so pure-local edits to
-#                                       /workspace/config.json are lost if
-#                                       CONFIG_URL stays set — unset it to pin)
-#   2. /opt/baked-config.json        — bundled by Dockerfile.bake (baked image)
-#   3. /workspace/config.json        — already present in the mounted volume
-# No silent fallback: if none of the above are available, the pod aborts so
-# the user gets an immediate, actionable error instead of a half-working UI.
-if [[ -n "${CONFIG_URL:-}" ]]; then
-    TMP_CONFIG="$(mktemp)"
-    log "Fetching config from \$CONFIG_URL"
-    if ! curl --fail --location --retry 3 --retry-delay 5 -o "$TMP_CONFIG" "$CONFIG_URL"; then
-        err "Failed to download CONFIG_URL: $CONFIG_URL"
-        rm -f "$TMP_CONFIG"
-        if [[ ! -f "$CONFIG" ]]; then
-            exit 1
-        fi
-        warn "Keeping existing $CONFIG from previous boot"
-    else
-        if [[ -f "$CONFIG" ]] && cmp -s "$TMP_CONFIG" "$CONFIG"; then
-            log "Config unchanged since last boot"
-            rm -f "$TMP_CONFIG"
-        else
-            mv "$TMP_CONFIG" "$CONFIG"
-            log "Wrote $CONFIG from \$CONFIG_URL"
-        fi
-    fi
-elif [[ ! -f "$CONFIG" ]]; then
-    if [[ -f /opt/baked-config.json ]]; then
-        log "Seeding $CONFIG from baked config at /opt/baked-config.json"
-        cp /opt/baked-config.json "$CONFIG"
-    else
-        err "No config.json available. Set CONFIG_URL, mount a config.json into"
-        err "${CONFIG}, or use an image built with ComfyForge / Dockerfile.bake."
-        exit 1
-    fi
-fi
+# ----- The config --------------------------------------------------------------
+# CONFIG_URL, else the volume's config.json, else one built into the image; see
+# comfy-config. The chat image's start.sh already ran it: then it changes nothing.
+# shellcheck source=config.sh
+source /usr/local/lib/comfy-config.sh || { err "No config to start with. Aborting."; exit 1; }
 
 # ----- A copy of the models on the container's disk --------------------------
 # Models on an object store (a Runpod global volume) load several times slower than
@@ -623,7 +581,6 @@ case "$COMFY_PASSWORD_FROM" in
                           COMFY_LOGIN_ENCODE=plain
         # In the chat image, say why the chat's password does not open it.
         case "$COMFY_CHAT_NOTE" in
-            unresolved) COMFY_LOGIN_HINT="The chat's password does not open ComfyUI on this pod: WEBUI_ADMIN_PASSWORD names a Runpod secret that was not found. Fix the secret or its name and restart the pod, or open the link in the pod's Logs (the line 'ComfyUI: open …?token=…')" ;;
             unreadable) COMFY_LOGIN_HINT="The chat's password does not open ComfyUI on this pod: the pod could not read WEBUI_ADMIN_PASSWORD. Open the link in the pod's Logs (the line 'ComfyUI: open …?token=…'), or type the token from it" ;;
             chat-off)   COMFY_LOGIN_HINT="This pod runs without the chat (CHAT=off), so the chat's password does not open ComfyUI: open the link in the pod's Logs (the line 'ComfyUI: open …?token=…'), type the token from it, or set COMFYUI_TOKEN" ;;
             missing)    COMFY_LOGIN_HINT="The template sets no WEBUI_ADMIN_PASSWORD, so ComfyUI has a token of its own: open the link in the pod's Logs (the line 'ComfyUI: open …?token=…'), or type the token from it. Set WEBUI_ADMIN_PASSWORD to use the chat's password here" ;;
