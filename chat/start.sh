@@ -44,6 +44,9 @@ mkdir -p "$LOGS" "$MODELS" "$ARTHOUSE_DATA" "$OWUI_DATA"
 if [[ -n "$COMFY_MODELS_OBJECT_STORE" ]]; then
     export ARTHOUSE_SCRATCH_DIR="$COMFY_SCRATCH_DIR/arthouse"
     mkdir -p "$ARTHOUSE_SCRATCH_DIR"
+    # A global volume outlives the pod, and the data often does not: which model is in use,
+    # and with what settings, is kept beside the models, so the next pod starts with it.
+    export ARTHOUSE_MODEL_STATE_DIR="$MODELS/.arthouse"
 fi
 
 say() { echo -e "\e[35m[stack]\e[0m $*"; }

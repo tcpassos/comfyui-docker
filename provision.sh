@@ -5,6 +5,9 @@
 #  - Used at build time by ComfyForge-generated Dockerfile.bake (TARGET=/opt/preinstalled)
 #  Idempotent: skips clones that already have .git and downloads whose file
 #  already exists and is non-empty.
+#  A model the person deleted for another one stays deleted: models/.replaced.json,
+#  {"<folder>/<file>": "<folder>/<other file>"}, names files that are not downloaded
+#  while the other file is there.
 #
 #  Env:
 #    CONFIG               Path to config.json (required)
@@ -221,6 +224,12 @@ download_model() {
         return 0
     fi
 
+    local other
+    if other=$(_replaced_by "$dest_dir/$fname"); then
+        ok "Not downloaded: $fname was deleted, $other is used in its place"
+        return 0
+    fi
+
     local auth_header=""
     if [[ "$url" =~ ^https://([a-zA-Z0-9_-]+\.)?huggingface\.co ]]; then
         [[ -n "$HF_TOKEN" ]] && auth_header="Authorization: Bearer $HF_TOKEN"
@@ -261,6 +270,21 @@ download_model() {
         return 0
     fi
     _fetch_file "$url" "$dest_dir" "$fname" "$auth_header"
+}
+
+# The file that took the place of a model the person deleted, when it is still there
+# (paths inside the models folder, see the header). Without it, the model is downloaded
+# again: a start never ends with neither of them.
+_replaced_by() {  # _replaced_by <file>
+    local models file other
+    models=$(realpath -m "${MODELS_DIR:-$TARGET/models}")
+    [[ -s "$models/.replaced.json" ]] || return 1
+    file=$(realpath -m "$1")
+    [[ "$file" == "$models/"* ]] || return 1
+    other=$(jq -er --arg f "${file#"$models/"}" '.[$f] | strings' \
+        "$models/.replaced.json" 2>/dev/null) || return 1
+    [[ -n "$other" && "/$other/" != */../* && -s "$models/$other" ]] || return 1
+    printf '%s\n' "$other"
 }
 
 _models_elsewhere() {  # MODELS_DIR is a folder outside TARGET (maybe another disk)
