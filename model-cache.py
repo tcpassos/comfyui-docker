@@ -6,9 +6,9 @@ An object store mounted as a folder answers every read over the network, and not
 stays in the page cache. ComfyUI's loader reads each layer the first time it is used,
 in small pieces, so a model loads several times slower from there than from a local
 disk, even counting a whole-file copy first. So, on such a store, the files of the
-models folder are copied, front to back, to the container's disk, and ComfyUI looks
-there first (an extra_model_paths.yaml with is_default, ComfyUI's own mechanism); a
-file not copied yet still loads from the store.
+models folder are copied to the container's disk, in large pieces read side by side,
+and ComfyUI looks there first (an extra_model_paths.yaml with is_default, ComfyUI's own
+mechanism); a file not copied yet still loads from the store.
 
 Commands:
   yaml OUT        Write the extra_model_paths.yaml that puts the copy first.
@@ -41,12 +41,14 @@ import shutil
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 BLOCK = 16 << 20          # one read; large, front to back, is what an object store serves fast
 FLUSH = 256 << 20         # written bytes between flushing them out of the page cache
-STREAMS = 2               # files copied at once: two streams add up on an object store
+STREAMS = 2               # files copied at once, so small ones do not wait for a large one
+READS = 16                # reads in flight, all files together: one at a time is slow in some regions
 SETTLE = 60               # seconds a file unknown to the copy must stay unchanged before it is taken as whole
 GB = 1 << 30
 
@@ -79,6 +81,7 @@ class Cache:
         self.manifest_path = root / ".manifest.json"
         self.lock_path = root / ".lock"
         self.priority_path = root / ".priority"
+        self.reads = ThreadPoolExecutor(READS)
         self.seen = {}        # unmanaged file -> (size, mtime, first seen), to tell it is whole
 
     # ----- manifest: what the copy put here itself -----------------------------------
@@ -235,30 +238,60 @@ class Cache:
         self.record(rel, size)
 
     # ----- copying -----------------------------------------------------------------
+    @staticmethod
+    def copy_range(src: int, dest: int, at: int, size: int) -> int:
+        """Copy `size` bytes at the same place in both files. A read that comes up short
+        is asked again from there; a file that ends early is an error."""
+        end = at + size
+        while at < end:
+            b = os.pread(src, end - at, at)
+            if not b:
+                raise OSError("it ended early")
+            while b:
+                n = os.pwrite(dest, b, at)
+                at, b = at + n, b[n:]
+        return size
+
+    @staticmethod
+    def flush(fd: int):
+        """Out of the page cache: the copy must not crowd ComfyUI's and the LLM's memory
+        in the container's limit."""
+        os.fdatasync(fd)
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+
     def copy(self, rel: str, size: int) -> bool:
         src, dest = self.store / rel, self.root / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         part = dest.parent / f".{dest.name}.{os.getpid()}.{threading.get_ident()}.part"
-        done = 0
+        pending = deque()
         try:
             with open(src, "rb", buffering=0) as fi, open(part, "wb", buffering=0) as fo:
-                flushed = 0
-                while True:
-                    b = fi.read(BLOCK)
-                    if not b:
-                        break
-                    fo.write(b)
-                    done += len(b)
-                    if done - flushed >= FLUSH:
-                        # Out of the page cache: the copy must not crowd ComfyUI's and
-                        # the LLM's memory in the container's limit.
-                        os.fdatasync(fo.fileno())
-                        os.posix_fadvise(fo.fileno(), flushed, done - flushed, os.POSIX_FADV_DONTNEED)
-                        flushed = done
-                os.fdatasync(fo.fileno())
-                os.posix_fadvise(fo.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
-            if done != size or src.stat().st_size != size:
-                raise OSError(f"{rel} changed while copied")
+                before = os.fstat(fi.fileno())
+                if before.st_size != size:
+                    raise OSError("it changed since it was listed")
+                unflushed = 0
+                try:
+                    # In order, at most READS ahead: the part never has a hole larger
+                    # than that, which the free space would not count.
+                    for at in range(0, size, BLOCK):
+                        if len(pending) == READS:
+                            unflushed += pending.popleft().result()
+                        if unflushed >= FLUSH:
+                            self.flush(fo.fileno())
+                            unflushed = 0
+                        pending.append(self.reads.submit(
+                            self.copy_range, fi.fileno(), fo.fileno(), at, min(BLOCK, size - at)))
+                    while pending:
+                        pending.popleft().result()
+                finally:
+                    # The files close next: no read may still be using them.
+                    for f in pending:
+                        f.cancel()
+                    wait(pending)
+                self.flush(fo.fileno())
+            after = src.stat()
+            if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+                raise OSError("it changed while copied")
             os.replace(part, dest)
         except OSError as e:
             part.unlink(missing_ok=True)
@@ -401,6 +434,9 @@ class Cache:
             return False
 
     def run(self, scan: int):
+        # What a copy cut short by the container's stop left: nothing resumes it.
+        for part in self.root.rglob(".*.part"):
+            part.unlink(missing_ok=True)
         say(f"copying models from {self.store} to {self.root}")
         while True:
             try:

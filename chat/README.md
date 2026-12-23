@@ -29,7 +29,7 @@ On Runpod it is the template **ComfyUI One-Click Deploy + Chat**: its text is
 | `LLM_SHA256` | — | Hash of that file, or one per part in the order of `LLM_URL`. Empty = not checked |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | — | Vision projector. Empty = no vision (the LLM cannot look at the previews) |
 | `LLM_CTX` | `32768` | Context size of each conversation (the presets use `98304`) |
-| `LLM_PARALLEL` | `1` | Conversations llama-server answers at the same time, each with its own `LLM_CTX` (`-np`; the default preset uses `4`) |
+| `LLM_PARALLEL` | `1` | Conversations llama-server answers at the same time, each with its own `LLM_CTX` (`-np`; the default preset uses `2`) |
 | `LLM_EXTRA_ARGS` | — | More `llama-server` flags, e.g. `--reasoning-budget 512` |
 | `CHAT` | `on` | `off`: no chat and no LLM, only ComfyUI and arthouse, for an MCP client elsewhere (see [arthouse for a client outside the pod](#arthouse-for-a-client-outside-the-pod)) |
 | `STACK_PUBLIC_URL` | `http://localhost:8080` | Outside Runpod: the address of the chat's port as browsers and clients reach it. Image links and `/mcp`'s host check use it (on Runpod the pod's proxy address is used) |
@@ -47,13 +47,13 @@ volume**), `HF_TOKEN`, `CIVITAI_TOKEN`, `PUBLIC_KEY`. See the [base README](../R
 The image is the runtime only. Two things are chosen outside it:
 
 - **The LLM** comes from the variables above. Without `LLM_URL` the pod stops at boot
-  with a message. The model the chat is validated with is in
-  [`presets/huihui-qwen4-35b-a3b-abliterated.env`](presets/huihui-qwen4-35b-a3b-abliterated.env);
-  the Runpod template carries the same values. The previous default,
-  [`presets/huihui-qwen3.8-27b-abliterated.env`](presets/huihui-qwen3.8-27b-abliterated.env),
-  is still tested: half the disk, about a third of the speed. `presets/index.json` lists the tested
-  models for tools (comfyforge's "Chat model" picker reads it): label, disk and VRAM of
-  each `.env` file, and which one the template carries. The values themselves live only
+  with a message. The template's model is in
+  [`presets/huihui-qwen4-35b-a3b-abliterated-iq3.env`](presets/huihui-qwen4-35b-a3b-abliterated-iq3.env);
+  the template carries the same values. The lightest one tested is
+  [`presets/huihui-inkling-2-mini-abliterated.env`](presets/huihui-inkling-2-mini-abliterated.env),
+  and the previous default, Qwen4 at 4 bits, is there too ([how they compare](GUIDE.md#changing-the-llm)).
+  `presets/index.json` lists the tested models for tools (comfyforge's "Chat model" picker
+  reads it): label, disk, VRAM and RAM of each `.env` file, and which one the template carries. The values themselves live only
   in the `.env` files.
 - **What ComfyUI installs** comes from the config, by the base image's rule:
   `CONFIG_URL`, then `/workspace/config.json`, then a config baked into the image.
@@ -174,7 +174,7 @@ llama-server answers `LLM_PARALLEL` conversations in the same pass over the mode
 time instead of queueing. Each gets its own `LLM_CTX` and its own cache
 (`--no-kv-unified`): the first message in each pays once for the ~30k tokens of
 instructions and tools, and the later ones reuse them. Measured on an A40 with the
-default preset (2026-12-21): ~80 tokens a second for one conversation, ~125 in all for
+4-bit Qwen4 preset (2026-12-21): ~80 tokens a second for one conversation, ~125 in all for
 four, 31 GB of VRAM with four contexts of 96k, and an image rendering at the same time
 lost no speed on either side. Open WebUI itself has no subagents: in it, the gain is
 chats that answer at the same time.
@@ -218,17 +218,17 @@ and being restarted.
 
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.21.0 chat
+docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.22.0 chat
 ```
 
 Run it outside Runpod with the preset and a config:
 
 ```bash
 docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
-    --env-file chat/presets/huihui-qwen4-35b-a3b-abliterated.env \
+    --env-file chat/presets/huihui-qwen4-35b-a3b-abliterated-iq3.env \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/arthouse/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
-    tcpassos/comfyui-cloud-chat:0.21.0
+    tcpassos/comfyui-cloud-chat:0.22.0
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.2.0`), `CUDA_ARCHS` (default
@@ -249,14 +249,14 @@ Versions up to 0.3.1 were published as `tcpassos/easel-stack`.
 |---|---|
 | GPU | 48 GB (A40, RTX A6000, L40S, RTX 6000 Ada), CUDA ≥ 13.0 |
 | Ports | `8080/http` (chat), `8188/http` (ComfyUI) |
-| Container disk | 40 GB |
+| Container disk | 40 GB; with the models on a global volume, more (see [Files on the volume](#files-on-the-volume)) |
 | Volume | 60 GB at `/workspace`, or a global volume for the models plus a 10 GB network volume for the data (see below) |
 
 Open `https://<pod id>-8080.proxy.runpod.net`, sign in, and ask for an image.
 ComfyUI is at `https://<pod id>-8188.proxy.runpod.net`: the first time, type the chat's
 password there (see "ComfyUI's token" below).
 
-First boot downloads the LLM (~37 GB with the default preset, ~4 min with parallel ranges) and
+First boot downloads the LLM (~30 GB with the default preset, ~3 min with parallel ranges) and
 what the config lists (~5 GB for Anima, ~13 GB for Krea 2 with
 `krea2_turbo_nvfp4.safetensors`, ~19 GB for both), then loads the LLM. Until the chat can answer, port 8080 shows a page that says what
 is loading (the LLM download with its progress, the LLM loading on the GPU, the chat's
@@ -315,7 +315,7 @@ a restart, not a new image:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ARTHOUSE_REF`, `ARTHOUSE_REPO` | the release's tag (`v0.21.0`), `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
+| `ARTHOUSE_REF`, `ARTHOUSE_REPO` | the release's tag (`v0.22.0`), `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
 | `DANBOORU_REF`, `DANBOORU_REPO` | `v0.2.0`, `https://github.com/tcpassos/mcp-danbooru` | mcp-danbooru version installed on boot: branch, tag or commit. Images up to 0.19.0 use `master`, which stays frozen at 0.1.0 (the last version named `mcp-danbooru-characters`) |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level saved in the `CIVITAI_TOKEN` account, instead of what anyone sees |
 | `ARTHOUSE_RENDER_WAIT` | `90` | Seconds a render waits before answering "running" |
@@ -325,6 +325,8 @@ Each image release pins its defaults:
 
 | Image | arthouse (`ARTHOUSE_REF`) | Open WebUI | llama.cpp | mcp-danbooru |
 |---|---|---|---|---|
+| `comfyui-cloud-chat:0.22.0`, `arthouse-chat:0.22.0` | `v0.22.0` (template and image default) | 0.14.0 | v1.2.0 (not in `arthouse-chat`) | `v0.2.0` |
+| `comfyui-cloud-chat:0.21.1` (with the models on a global volume, the LLM stays on the container's disk) | `v0.21.0` (template and image default) | 0.14.0 | v1.2.0 | `v0.2.0` |
 | `comfyui-cloud-chat:0.21.0`, `arthouse-chat:0.21.0` | `v0.21.0` (template and image default) | 0.14.0 | v1.2.0 (not in `arthouse-chat`) | `v0.2.0` |
 | `comfyui-cloud-chat:0.20.0` | `v0.20.0` (template and image default) | 0.14.0 | v1.2.0 | `v0.2.0` |
 | `comfyui-cloud-chat:0.19.0` | `v0.19.0` (template and image default) | 0.14.0 | v1.2.0 | `master` |
@@ -364,7 +366,7 @@ secret key.
 /workspace/comfyforge-boot.log   ComfyUI provisioning (from the base image)
 ```
 
-The models (the LLM included) can live on a Runpod global volume instead, which mounts
+ComfyUI's models can live on a Runpod global volume instead, which mounts
 in any data center and is free up to 100 GB: attach it together with a small network
 volume, and the pod finds it on its own and keeps the models there
 (`/workspace/models` becomes a link to `/workspace-global/models`). Chats, gallery and
@@ -372,7 +374,11 @@ settings stay on the network volume. A global volume alone also works, but then 
 are lost when the pod stops, and the waiting page says so. ComfyUI loads models slowly
 straight from a global volume (it reads them in small pieces over the network), so the
 pod copies them to the container's disk in the background at each boot,
-the config's models first, and ComfyUI reads that copy: give the pod a container disk
-of the models plus the largest model plus about 35 GB. A model not copied yet still loads from the
+the config's models first, and ComfyUI reads that copy. The LLM never goes to the global
+volume: it is downloaded to the container's disk (`/var/tmp/comfy-scratch/llm`) by each
+new pod, because llama-server reads the file while it answers too. Give the pod a
+container disk of the LLM (~30 GB with the default preset) plus the models plus the
+largest model plus about 35 GB; without room for the LLM, the chat does not start and the
+waiting page says so. A model not copied yet still loads from the
 global volume, a few minutes slower for a video model. See
 [Storage](../README.md#storage-models-and-data) in the base README.

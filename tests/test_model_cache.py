@@ -5,6 +5,7 @@ import os
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -58,6 +59,60 @@ class CacheTest(unittest.TestCase):
         self.assertEqual((self.root / "loras/a.safetensors").read_bytes(),
                          (self.store / "loras/a.safetensors").read_bytes())
         self.assertFalse((self.root / "llm.gguf").exists())
+
+    def small_blocks(self, block=1000, reads=4):
+        self.addCleanup(setattr, mc, "BLOCK", mc.BLOCK)
+        self.addCleanup(setattr, mc, "READS", mc.READS)
+        mc.BLOCK, mc.READS = block, reads
+
+    def test_copies_in_pieces_byte_for_byte(self):
+        self.small_blocks()
+        self.addCleanup(setattr, mc, "FLUSH", mc.FLUSH)
+        mc.FLUSH = 3000
+        for size in (0, 1, 999, 1000, 1001, 4000, 25_501):
+            self.put(f"loras/{size}.safetensors", size)
+        self.c.step()
+        for size in (0, 1, 999, 1000, 1001, 4000, 25_501):
+            self.assertEqual((self.root / f"loras/{size}.safetensors").read_bytes(),
+                             (self.store / f"loras/{size}.safetensors").read_bytes(), size)
+
+    def test_short_reads_are_asked_again(self):
+        self.small_blocks()
+        self.put("loras/a.safetensors", 10_001)
+        real = os.pread
+        with unittest.mock.patch.object(mc.os, "pread", lambda fd, n, at: real(fd, max(1, n // 3), at)):
+            self.c.step()
+        self.assertEqual((self.root / "loras/a.safetensors").read_bytes(),
+                         (self.store / "loras/a.safetensors").read_bytes())
+
+    def test_failed_or_early_end_leaves_nothing(self):
+        self.small_blocks()
+        self.put("loras/a.safetensors", 10_001)
+        real = os.pread
+
+        def broken(fd, n, at):
+            if at >= 5000:
+                raise OSError("network")
+            return real(fd, n, at)
+        for pread in (broken, lambda fd, n, at: real(fd, n, at) if at < 5000 else b""):
+            with unittest.mock.patch.object(mc.os, "pread", pread):
+                self.assertEqual(self.c.step(), [])
+            self.assertEqual(self.c.manifest(), {})
+            self.assertEqual(list((self.root / "loras").iterdir()), [])
+
+    def test_original_rewritten_during_the_copy_is_not_kept(self):
+        self.small_blocks()
+        a = self.put("loras/a.safetensors", 10_001)
+        real, touched = os.pread, []
+
+        def pread(fd, n, at):
+            if not touched:
+                touched.append(1)
+                os.utime(a, (1, 1))
+            return real(fd, n, at)
+        with unittest.mock.patch.object(mc.os, "pread", pread):
+            self.assertEqual(self.c.step(), [])
+        self.assertEqual(self.c.manifest(), {})
 
     def test_order_priority_then_newest(self):
         now = time.time()

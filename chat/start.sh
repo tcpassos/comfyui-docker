@@ -256,14 +256,23 @@ wait_http() {  # wait_http <url> <seconds>
 }
 
 # ----- 1. LLM -----------------------------------------------------------------
+# With the models on an object store (a Runpod global volume), the LLM stays on the
+# container's disk: llama-server maps the file and reads it in small pieces, while it
+# loads and, for what stays off the GPU, while it answers. Over the network that takes
+# half an hour to load, and minutes for a first answer.
+LLM_DIR="$MODELS"
+[[ -n "$COMFY_MODELS_OBJECT_STORE" ]] && LLM_DIR="$COMFY_SCRATCH_DIR/llm"
+mkdir -p "$LLM_DIR"
 LLM_FILES=()
-for url in "${LLM_URLS[@]}"; do LLM_FILES+=("$MODELS/$(basename "${url%%\?*}")"); done
+for url in "${LLM_URLS[@]}"; do LLM_FILES+=("$LLM_DIR/$(basename "${url%%\?*}")"); done
 MMPROJ_FILE=""
-[[ "$LLM_LOCAL" == yes && -n "${MMPROJ_URL:-}" ]] && MMPROJ_FILE="$MODELS/$(basename "${MMPROJ_URL%%\?*}")"
-# A volume keeps the LLMs of earlier boots: the log names them, for when it runs short.
-for f in "$MODELS"/*.gguf; do
+[[ "$LLM_LOCAL" == yes && -n "${MMPROJ_URL:-}" ]] && MMPROJ_FILE="$LLM_DIR/$(basename "${MMPROJ_URL%%\?*}")"
+# The LLMs of earlier boots stay on the disk: the log names them, for when it runs short.
+old_llms=("$MODELS"/*.gguf)
+[[ "$LLM_DIR" != "$MODELS" ]] && old_llms+=("$LLM_DIR"/*.gguf)
+for f in "${old_llms[@]}"; do
     [[ -f "$f" && " ${LLM_FILES[*]} $MMPROJ_FILE " != *" $f "* ]] || continue
-    say "not used by this LLM, $(du -h "$f" | cut -f1): $f (delete it if the volume runs short)"
+    say "not used by this LLM, $(du -h "$f" | cut -f1): $f (delete it to free the space)"
 done
 
 if [[ "$LLM_LOCAL" == no ]]; then
@@ -293,14 +302,18 @@ export -f run_llm
 export LLM_FILE MMPROJ_FILE LLM_ALIAS LLM_PARALLEL
 
 (
-    say "fetching the LLM into $MODELS"
+    say "fetching the LLM into $LLM_DIR"
     status llm download
     export FETCH_STATUS="$STATUS/fetch.json"
-    [[ -n "$COMFY_MODELS_OBJECT_STORE" ]] && export FETCH_SCRATCH_DIR="$COMFY_SCRATCH_DIR/llm"
     fetch_failed() {  # fetch_failed <what> <exit status of arthouse-fetch-model>
-        if (( $2 == 3 )); then   # the volume cannot hold it
+        rm -f "${LLM_FILES[@]/%/.part}" ${MMPROJ_FILE:+"$MMPROJ_FILE.part"}
+        if (( $2 == 3 )); then   # the disk cannot hold it
             say "no room for the $1: $(tail -n 1 "$LOGS/fetch.log")"
-            say "the models this LLM no longer uses are listed above"
+            if [[ -n "$COMFY_MODELS_OBJECT_STORE" ]]; then
+                say "the LLM is kept on the container's disk: raise the pod's container disk"
+            else
+                say "the models this LLM no longer uses are listed above"
+            fi
             status llm failed space
         else
             say "$1 download failed, see $LOGS/fetch.log"
@@ -308,6 +321,13 @@ export LLM_FILE MMPROJ_FILE LLM_ALIAS LLM_PARALLEL
         fi
         exit 1
     }
+    # All the files or none, before the first download. The container's disk keeps the
+    # 15 GB the base entrypoint asks for at each start.
+    pairs=() keep=0
+    for i in "${!LLM_URLS[@]}"; do pairs+=("${LLM_URLS[$i]}" "${LLM_FILES[$i]}"); done
+    [[ -n "$MMPROJ_FILE" ]] && pairs+=("$MMPROJ_URL" "$MMPROJ_FILE")
+    [[ -n "$COMFY_MODELS_OBJECT_STORE" ]] && keep=15
+    arthouse-fetch-model --reserve "$keep" "${pairs[@]}" >> "$LOGS/fetch.log" 2>&1 || fetch_failed LLM $?
     if [[ -n "$MMPROJ_FILE" ]]; then
         arthouse-fetch-model "$MMPROJ_URL" "$MMPROJ_FILE" "${MMPROJ_SHA256:-}" >> "$LOGS/fetch.log" 2>&1 \
             || fetch_failed mmproj $?

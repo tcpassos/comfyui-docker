@@ -114,13 +114,20 @@ own `LLM_CTX`. Every new model needs testing: its behavior, refusals included, c
 from one model to the next.
 
 The tested models are in [`presets/`](https://github.com/tcpassos/comfyui-docker/tree/master/chat/presets).
-The one the stack used until December 2026, Huihui Qwen3.8 27B, is still there: smaller
-(18 GB) but about three times slower, with two conversations at once.
+Set every variable of the file you pick on the pod:
+
+| Preset | VRAM | Conversations at once | Tokens a second |
+|---|---|---|---|
+| Qwen4 35B-A3B at 3 bits, the template's | ~21 GB | 2 | ~94 (RTX A5000) |
+| Inkling 2 Mini at 3 bits, the lightest | ~14 GB | 1 | ~69 (RTX A5000) |
+| Qwen4 35B-A3B at 4 bits, the template's until 0.21 | ~31 GB | 4 | ~80 (A40) |
+
+Inkling writes plainer prompts than Qwen4, and weaker Portuguese.
 
 ## An LLM of your own
 
 Set `LLM_URL` to `none` and the pod skips the model download and llama-server: the GPU
-is ComfyUI's alone (24 GB is enough for images) and the volume needs about 37 GB less.
+is ComfyUI's alone (24 GB is enough for images) and the volume needs about 30 GB less.
 Once the chat opens:
 
 1. Admin > Settings > Connections: add the provider (OpenRouter, OpenAI, Anthropic, or a
@@ -132,15 +139,18 @@ message, about 23,000 tokens of tools and instructions every time.
 
 ## VRAM of the default LLM
 
-Measured on an A40 (2026-12-21): ~26 GB of VRAM for the default LLM with one 96k context
-and ~31 GB with its four, ~80 tokens/s, and up to ~5 GB for ComfyUI with the image models:
-both fit a 48 GB card together, and an image renders as fast while the LLM writes. The
-video models (Wan 2.2, LTX 2.5, MiniMax H3) run beside it too, with what does not fit on
+Measured alone on an RTX A5000 (2026-12-23): ~21 GB of VRAM for the default LLM with its
+two 96k contexts, ~94 tokens/s for one conversation and ~55 for each of two that write at
+once. Its n-gram table takes up to ~11 GB of the pod's RAM.
+
+Next to ComfyUI, the measures are of the 4-bit version, the default until 0.21, on an A40
+(2026-12-21): ~31 GB for the LLM with four contexts, and up to ~5 GB for ComfyUI with the
+image models. Both fit a 48 GB card together, and an image renders as fast while the LLM
+writes. The video models (Wan 2.2, LTX 2.5, MiniMax H3) run beside it too, with what does not fit on
 the card kept in RAM: 27 clips of 5 seconds at draft size all finished, in about 300 s
 (Wan), 164 s (LTX) and 156 s (H3) each, and the card peaked at 45.5 GB while it was
-recorded. Not measured next to this LLM: Wan at 720, 10 seconds of LTX in one clip and H3
-at 1 MP. The 27B preset (~21 GB with one conversation, ~25 GB with its two) leaves more
-room for those.
+recorded. Longer or larger clips finished too: 5 seconds of H3 at 1 MP in 5 min 49 s, 10
+seconds of LTX in 3 min 55 s and 5 seconds of Wan at 720p in 15 min 38 s. The current default leaves about 10 GB more of the card to them.
 
 ## The chat on your own computer
 
@@ -165,9 +175,12 @@ Keep the models on a **global volume** (any data center, first 100 GB free) and 
 **10 GB network volume** for the rest. The pod finds the global volume on its own and puts
 the models there; chats, gallery and settings stay on the network volume. With a global
 volume alone, chats and the gallery are lost when the pod stops. At each boot the pod
-copies the models to its container disk in the background, so give it a container disk of
-the models plus the largest model plus about 35 GB; a model not copied yet takes a few
-minutes more to load the first time.
+copies the models to its container disk in the background; a model not copied yet takes a
+few minutes more to load the first time. The chat's LLM does not go to the global volume:
+each new pod downloads it (~30 GB) to the container disk. So give the pod a container disk
+of the LLM plus the models plus the largest model plus about 35 GB. A pod made with the
+template's 40 GB has no room for the LLM: raise its container disk before you attach a
+global volume.
 
 ## Pinned models and LoRAs with comfyforge
 
@@ -185,15 +198,16 @@ does. The LoRAs have to be made for Anima.
 
 A one-off LoRA needs none of this: ask for it in the chat.
 
-## Upgrading a volume from 0.18
+## Upgrading a volume that has an earlier LLM
 
-From 0.19.0 the template's LLM is Qwen4-35B-A3B (~37 GB). A volume that already ran the
-template keeps the earlier model, Qwen3.8 27B (~18 GB): on a 60 GB volume both do not fit
-next to Anima, and the download of the new one stops with a message about the space. The
-pod's Logs list each model the LLM no longer uses with its path: delete it (or make the
+The template's LLM is Qwen4-35B-A3B at 3 bits (~30 GB). A volume that already ran the
+template keeps the earlier one: Qwen4 at 4 bits (~37 GB, 0.19 to 0.21) or Qwen3.8 27B
+(~18 GB, up to 0.18). On a 60 GB volume the 4-bit Qwen4 and the new one do not fit next to
+Anima (the 27B does, with little to spare), and the download stops with a message about
+the space. The pod's Logs list each model the LLM no longer uses with its path: delete it (or make the
 volume bigger) and restart the pod. To stay on the earlier model, set the variables of
-[`presets/huihui-qwen3.8-27b-abliterated.env`](presets/huihui-qwen3.8-27b-abliterated.env)
-on the pod instead.
+its file on the pod instead: [Qwen4 at 4 bits](presets/huihui-qwen4-35b-a3b-abliterated.env)
+or [Qwen3.8 27B](presets/huihui-qwen3.8-27b-abliterated.env); the second is no longer in the list above.
 
 ## Advanced: the pieces under the chat
 

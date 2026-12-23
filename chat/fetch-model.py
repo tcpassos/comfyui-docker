@@ -14,8 +14,11 @@ With FETCH_STATUS set to a path, the progress is written there as JSON, for the 
 waiting page: {"file", "done", "total"} every couple of seconds while downloading, and
 {"file", "verifying": true} while the sha256 is checked.
 
-With FETCH_SCRATCH_DIR set (the destination is an object store), the file is put
-together there and then copied to <dest> whole.
+       arthouse-fetch-model --reserve <keep free, GB> <url> <dest> [<url> <dest> ...]
+
+Before several downloads to one disk: exit with status 3 unless all of them fit with that
+much left free, and set each <dest>.part to its full size, so whoever shares the disk can
+tell how much is still to come.
 """
 from __future__ import annotations
 
@@ -42,6 +45,7 @@ SLOW_WINDOW = 15.0
 SLOW_WINDOW_MAX = 120.0
 SLOW_RATE = 256 << 10
 _SLOW = "the connection was too slow"
+_FULL = "the disk is full"
 #: Requests in a row that may bring nothing before the download fails.
 ATTEMPTS = 3
 
@@ -131,7 +135,7 @@ def _download(url: str, part: str, size: int) -> None:
                 if why == _SLOW:
                     window = min(window * 2, SLOW_WINDOW_MAX)
                 empty = 0 if pos > start else empty + 1
-                if empty >= ATTEMPTS:
+                if why == _FULL or empty >= ATTEMPTS:
                     errors.append(f"bytes {start}-{end}: {why or 'no data'}")
                     failed.set()
                     return
@@ -142,6 +146,9 @@ def _download(url: str, part: str, size: int) -> None:
         t.start()
     for t in threads:
         t.join()
+    if any(_FULL in e for e in errors):   # something else took the room meanwhile
+        print(f"[fetch] {_FULL}: {os.path.dirname(part) or '.'}", file=sys.stderr, flush=True)
+        sys.exit(NO_SPACE)
     if errors:
         raise SystemExit("download failed: " + "; ".join(errors))
     _progress.add(0, force=True)
@@ -168,6 +175,8 @@ def _fetch_range(url: str, part: str, start: int, end: int,
                         return pos, _SLOW
                     mark, mark_pos = now, pos
     except OSError as exc:
+        if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+            return pos, _FULL
         return pos, str(exc) or type(exc).__name__
     return pos, "" if pos == end + 1 else "the connection closed early"
 
@@ -190,8 +199,35 @@ def _check_space(part: str, size: int) -> None:
         sys.exit(NO_SPACE)
 
 
+def reserve(keep_gb: float, pairs: list[tuple[str, str]]) -> None:
+    """Room for every file still to download, or NO_SPACE before the first byte."""
+    todo = []
+    for url, dest in pairs:
+        size = _size(url)
+        if not (os.path.exists(dest) and os.path.getsize(dest) == size):
+            todo.append((dest, size))
+    if not todo:
+        return
+    folder = os.path.dirname(todo[0][0]) or "."
+    os.makedirs(folder, exist_ok=True)
+    for dest, _ in todo:   # what a boot cut short left: nothing resumes it
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(dest + ".part")
+    need, free = sum(size for _, size in todo), shutil.disk_usage(folder).free
+    if need + keep_gb * (1 << 30) > free:
+        print(f"[fetch] not enough space in {folder}: the files need {need / 1e9:.1f} GB, with "
+              f"{keep_gb:g} GB left free, and {free / 1e9:.1f} GB are free",
+              file=sys.stderr, flush=True)
+        sys.exit(NO_SPACE)
+    for dest, size in todo:
+        with open(dest + ".part", "wb") as f:
+            f.truncate(size)
+
+
 def main() -> None:
     global _progress
+    if len(sys.argv) > 4 and sys.argv[1] == "--reserve" and len(sys.argv) % 2:
+        return reserve(float(sys.argv[2]), list(zip(sys.argv[3::2], sys.argv[4::2])))
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     url, dest = sys.argv[1], sys.argv[2]
@@ -206,45 +242,21 @@ def main() -> None:
             return
         print(f"[fetch] {dest} has the wrong sha256, downloading again", flush=True)
 
-    # The pieces land anywhere in the file. An object store (a Runpod global volume)
-    # rewrites the whole object for each, so there the file is put together on the
-    # scratch disk and copied over in one pass.
-    scratch = os.environ.get("FETCH_SCRATCH_DIR", "")
-    if scratch:
-        os.makedirs(scratch, exist_ok=True)
-        part = os.path.join(scratch, os.path.basename(dest) + ".part")
-    else:
-        part = dest + ".part"
+    part = dest + ".part"
     _check_space(part, size)
     print(f"[fetch] {url} -> {dest} ({size / 1e9:.1f} GB, {THREADS} connections)", flush=True)
     _progress.start(size)
     try:
         _download(url, part, size)
     except BaseException:
-        if scratch:   # nothing resumes it, and it takes the LLM's size on the small disk
-            with contextlib.suppress(OSError):
-                os.remove(part)
+        with contextlib.suppress(OSError):   # nothing resumes it, and it holds the file's space
+            os.remove(part)
         raise
     if want:
         got = _sha256(part)
         if got != want:
             os.remove(part)
             raise SystemExit(f"sha256 mismatch for {dest}: got {got}, want {want}")
-    if scratch:
-        print(f"[fetch] copying to {dest}", flush=True)
-        staged = dest + ".part"
-        try:
-            shutil.copyfile(part, staged)
-        except BaseException as exc:
-            with contextlib.suppress(OSError):
-                os.remove(staged)
-            if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
-                print(f"[fetch] not enough space for {os.path.basename(dest)} in "
-                      f"{os.path.dirname(dest)}", file=sys.stderr, flush=True)
-                sys.exit(NO_SPACE)
-            raise
-        os.remove(part)
-        part = staged
     os.replace(part, dest)
     print(f"[fetch] {dest} ready", flush=True)
 
