@@ -15,7 +15,9 @@ Open WebUI ──MCP──> arthouse 127.0.0.1:8765/mcp ──> ComfyUI 127.0.0.
            └─MCP──> Hugging Face's server  (read only)
 ```
 
-On Runpod it is the template **ComfyUI One-Click Deploy + Chat**.
+On Runpod it is the template **ComfyUI One-Click Deploy + Chat**: its text is
+[TEMPLATE_README.md](TEMPLATE_README.md) (Runpod's limit is 15,000 characters), and
+[GUIDE.md](GUIDE.md) is the longer guide to using it.
 
 ## What the chat adds
 
