@@ -31,10 +31,12 @@ can be continued), a **loop** that ends where it starts, and a **transition from
 image to another**, at 480 (quicker) or 720 (more detail). It edits video too: trim,
 join, make smoother and upscale. A finished video plays in the chat, in a player with
 frame by frame and slow motion, and the line under the reply shows how far each
-generation has got. Before a clip the chat asks the quality and the pace: fast, or a
-natural pace that takes about 3 times as long to make. A **timeline** in the chat (Wan
-2.2) lays out a scene block by block (clips, images with a prompt, your own videos) and
-joins it into one video. These models do not come with the template. There are two ways
+generation has got. A clip starts as soon as you ask, as a draft unless you say otherwise.
+After it the chat offers a larger size, with about how long it takes; made again, the clip
+comes out with other movement. With Wan 2.2 you can ask for the fast pace, which is quicker
+to make and moves a little slowly. A **timeline** in the chat lays out a scene block by
+block (clips, images with a prompt, your own videos) and joins it into one video. These
+models do not come with the template. There are two ways
 to get them:
 
 - **Through comfyforge**, also ticking `wan22` and `video` in the steps of
@@ -47,12 +49,18 @@ Wan 2.2 takes about 40 GB. The template's 60 GB volume **cannot hold** Anima, th
 model and Wan 2.2 together: for video, create the pod with a 110 GB volume.
 
 There is also **LTX 2.5**: video with sound (speech, music, effects) from an image or
-from a prompt, up to 10 seconds a clip, also as a loop, between two images or continued.
+from a prompt, up to 10 seconds a clip, also as a loop, between two images, through an
+image at a moment inside the clip, or continued.
 It takes about 40 GB too, so it also needs the 110 GB volume; Wan 2.2 and LTX 2.5
 together need about 150 GB. Its Hugging Face repository is gated: before the first boot, open
 [huggingface.co/Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) signed in with
 the account of `HF_TOKEN` and accept the terms. Without that the pod starts without LTX and
 its log says so.
+
+**MiniMax H3** makes the same kinds of video with sound, 5 to 15 seconds a clip. It takes
+about 37 GB. Read its
+[licence](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) first: it does not
+cover the European Union, the United Kingdom, South Korea or the United States.
 
 ## Custom nodes
 
