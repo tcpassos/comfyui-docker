@@ -134,7 +134,8 @@ message, about 23,000 tokens of tools and instructions every time.
 
 Measured on an A40 (2026-12-21): ~26 GB of VRAM for the default LLM with one 96k context
 and ~31 GB with its four, ~80 tokens/s, and up to ~5 GB for ComfyUI with the image models:
-both fit a 48 GB card together, and an image renders as fast while the LLM writes. video models (Wan 2.2, LTX 2.5, MiniMax H3) run beside it too, with what does not fit on
+both fit a 48 GB card together, and an image renders as fast while the LLM writes. The
+video models (Wan 2.2, LTX 2.5, MiniMax H3) run beside it too, with what does not fit on
 the card kept in RAM: 27 clips of 5 seconds at draft size all finished, in about 300 s
 (Wan), 164 s (LTX) and 156 s (H3) each, and the card peaked at 45.5 GB while it was
 recorded. Not measured next to this LLM: Wan at 720, 10 seconds of LTX in one clip and H3
