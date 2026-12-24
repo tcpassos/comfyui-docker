@@ -23,41 +23,74 @@ On Runpod it is the template **ComfyUI One-Click Deploy + Chat**: its text is
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `WEBUI_ADMIN_PASSWORD` | generated | The chat's password. Best set from a Runpod secret (`{{ RUNPOD_SECRET_<name> }}`): you choose it once, your browser's password manager fills it in, and there is nothing to look up on the pod. Without it a password is generated and saved in `/workspace/open-webui/admin-credentials.txt`. Only read on the first boot of a volume |
+| `WEBUI_ADMIN_PASSWORD` | generated | The chat's password. Best set from a Runpod secret (`{{ RUNPOD_SECRET_<name> }}`): you choose it once, your browser's password manager fills it in, and there is nothing to look up on the pod. With the chat on, a secret that does not exist stops the pod at boot. Without it a password is generated and saved in `/workspace/open-webui/admin-credentials.txt`. Only read on the first boot of a volume |
 | `WEBUI_ADMIN_EMAIL` | `admin@arthouse.local` | The chat's login name |
-| `LLM_URL` | none, **required** | Direct link to the GGUF to serve. A model split in parts (`…-00001-of-00002.gguf`) lists every part, separated by spaces; llama-server opens the `-00001-` one. See `presets/`. `none`: no LLM on the pod (see [An LLM of your own](#an-llm-of-your-own)) |
+| `LLM_URL` | the config's, or the default model | Direct link to the GGUF to serve (see [Which LLM runs](#which-llm-runs)). A model split in parts (`…-00001-of-00002.gguf`) lists every part, separated by spaces; llama-server opens the `-00001-` one. See `presets/`. `none`: no LLM on the pod (see [An LLM of your own](#an-llm-of-your-own)) |
 | `LLM_SHA256` | — | Hash of that file, or one per part in the order of `LLM_URL`. Empty = not checked |
 | `MMPROJ_URL`, `MMPROJ_SHA256` | — | Vision projector. Empty = no vision (the LLM cannot look at the previews) |
-| `LLM_CTX` | `32768` | Context size of each conversation (the presets use `98304`) |
+| `LLM_CTX` | `32768` | Context size of each conversation (the presets use `98304`; the chat's instructions and tools alone take ~30k) |
 | `LLM_PARALLEL` | `1` | Conversations llama-server answers at the same time, each with its own `LLM_CTX` (`-np`; the default preset uses `2`) |
 | `LLM_EXTRA_ARGS` | — | More `llama-server` flags, e.g. `--reasoning-budget 512` |
-| `CHAT` | `on` | `off`: no chat and no LLM, only ComfyUI and arthouse, for an MCP client elsewhere (see [arthouse for a client outside the pod](#arthouse-for-a-client-outside-the-pod)) |
+| `CHAT` | the config's, or `on` | `off`: no chat and no LLM, only ComfyUI and arthouse, for an MCP client elsewhere (see [arthouse for a client outside the pod](#arthouse-for-a-client-outside-the-pod)) |
 | `STACK_PUBLIC_URL` | `http://localhost:8080` | Outside Runpod: the address of the chat's port as browsers and clients reach it. Image links and `/mcp`'s host check use it (on Runpod the pod's proxy address is used) |
 | `ARTHOUSE_HTTP_TOKEN` | — | Opens arthouse's `/mcp` on the chat's port, for a client outside the pod. At least 24 characters, best from a Runpod secret. Required with `CHAT=off` |
 
 `LLM_SHA256`, `MMPROJ_URL`, `MMPROJ_SHA256`, `LLM_EXTRA_ARGS` and `LLM_PARALLEL` accept `none`, which
-means empty. Runpod drops an override with an empty value, so `none` is how a pod drops
-the template's hash and projector when it sets another `LLM_URL`.
+means empty: Runpod drops an override with an empty value, so `none` is how a pod drops one
+value that its template or its config sets.
 
 The variables of the base image mean the same here: `CONFIG_URL` (**required on a new
 volume**), `HF_TOKEN`, `CIVITAI_TOKEN`, `PUBLIC_KEY`. See the [base README](../README.md).
 
-## The image names no model
+## Which LLM runs
 
-The image is the runtime only. Two things are chosen outside it:
+The pod's variables come first, then the config's `chat` block, then the image's default
+model:
 
-- **The LLM** comes from the variables above. Without `LLM_URL` the pod stops at boot
-  with a message. The template's model is in
-  [`presets/huihui-qwen4-35b-a3b-abliterated-iq3.env`](presets/huihui-qwen4-35b-a3b-abliterated-iq3.env);
-  the template carries the same values. The lightest one tested is
-  [`presets/huihui-inkling-2-mini-abliterated.env`](presets/huihui-inkling-2-mini-abliterated.env),
-  and the previous default, Qwen4 at 4 bits, is there too ([how they compare](GUIDE.md#changing-the-llm)).
-  `presets/index.json` lists the tested models for tools (comfyforge's "Chat model" picker
-  reads it): label, disk, VRAM and RAM of each `.env` file, and which one the template carries. The values themselves live only
-  in the `.env` files.
-- **What ComfyUI installs** comes from the config, by the base image's rule:
-  `CONFIG_URL`, then `/workspace/config.json`, then a config baked into the image.
-  Without any of them the pod stops. The chat installs nothing on its own.
+1. **`LLM_URL` on the pod.** The LLM is then described by the variables above alone; the
+   config's is not used, and what is not set stays empty.
+2. **The config's `chat` block**, which [comfyforge.app](https://comfyforge.app) writes when
+   the chat is on, so that a pod needs no variable for its LLM:
+
+   ```json
+   {
+     "nodes": [], "models": [], "workflows": [],
+     "chat": {
+       "llm": {
+         "urls": ["https://…-00001-of-00002.gguf", "https://…-00002-of-00002.gguf"],
+         "sha256": ["…", "…"],
+         "mmprojUrl": "https://…/mmproj.gguf",
+         "mmprojSha256": "…",
+         "ctx": 98304,
+         "parallel": 2,
+         "args": "--reasoning-budget 8192"
+       }
+     }
+   }
+   ```
+
+   Only `urls` is required. `"llm": "none"` is `LLM_URL=none`, and
+   `"chat": { "enabled": false }` is `CHAT=off`. A block with a mistake stops the pod with a
+   message. Passwords and tokens never go in it: a config is a public link.
+3. **The image's default**, `template_default` of `presets/index.json`: Qwen4 at 3 bits,
+   [`presets/huihui-qwen4-35b-a3b-abliterated-iq3.env`](presets/huihui-qwen4-35b-a3b-abliterated-iq3.env).
+
+Without `LLM_URL`, any other of these variables set on the pod replaces that one value of
+the config's or the default model: `LLM_PARALLEL=1`, for example. `CHAT` on the pod always
+wins over the config.
+
+The lightest model tested is
+[`presets/huihui-inkling-2-mini-abliterated.env`](presets/huihui-inkling-2-mini-abliterated.env),
+and the previous default, Qwen4 at 4 bits, is there too ([how they compare](GUIDE.md#changing-the-llm)).
+`presets/index.json` lists the tested models for tools (comfyforge's "Chat model" picker
+reads it): label, disk, VRAM and RAM of each `.env` file. The values themselves live only in
+the `.env` files.
+
+## What ComfyUI installs
+
+It comes from the config, by the base image's rule: `CONFIG_URL`, then
+`/workspace/config.json`, then a config baked into the image. Without any of them the pod
+stops. The chat installs nothing on its own.
 
 The chat draws with one image model, which the config must install (see
 [The parts under the chat](#the-parts-under-the-chat)). The Runpod template points
@@ -67,7 +100,7 @@ from that file (`comfyforge init --from`) and use its URL instead.
 
 ## An LLM of your own
 
-With `LLM_URL=none` the pod downloads no GGUF and starts no llama-server: the GPU is
+With `LLM_URL=none`, or `"llm": "none"` in the config, the pod downloads no GGUF and starts no llama-server: the GPU is
 ComfyUI's alone, and the chat opens as soon as Open WebUI is up. The chat then uses a
 provider set up in Open WebUI itself:
 
@@ -245,11 +278,10 @@ docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo
 docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.23.0 chat
 ```
 
-Run it outside Runpod with the preset and a config:
+Run it outside Runpod with a config:
 
 ```bash
 docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
-    --env-file chat/presets/huihui-qwen4-35b-a3b-abliterated-iq3.env \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/arthouse/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
     tcpassos/comfyui-cloud-chat:0.23.0

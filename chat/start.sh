@@ -8,7 +8,8 @@
 #  and hands the foreground to the comfyui-cloud entrypoint (ComfyUI + nginx).
 #  Each background service restarts if it dies. Logs: /workspace/logs/.
 #
-#  The parts it starts are chosen by the template:
+#  The LLM and the parts it starts come from the environment, else from the config's
+#  "chat" block, else the image's own LLM (llm-config.sh). In the environment:
 #    LLM_URL=none       no LLM on the pod: Open WebUI talks to a provider set up in its
 #                       own Admin > Settings > Connections (an API, another machine)
 #    CHAT=off           no chat and no LLM: ComfyUI and arthouse only, for an MCP client
@@ -51,8 +52,14 @@ fi
 
 say() { echo -e "\e[35m[stack]\e[0m $*"; }
 
+# ----- The config, and what it says about the chat ------------------------------
+# The base entrypoint sources the first again, which changes nothing.
+# shellcheck source=../config.sh
+source /usr/local/lib/comfy-config.sh || { say "no config to start with. Stopping."; exit 1; }
+# shellcheck source=llm-config.sh
+source /opt/arthouse-stack/llm-config.sh || exit 1
+
 # ----- Which parts run ----------------------------------------------------------
-CHAT="${CHAT:-on}"
 case "$CHAT" in
     on|off) ;;
     *) say "CHAT must be on or off, not '$CHAT'."; exit 1 ;;
@@ -97,14 +104,14 @@ unset COMFYUI_CHAT_TOKEN COMFYUI_CHAT_PASSWORD_NOTE   # only ever set below, fro
 # the entrypoint). It goes to nginx as base64url of its UTF-8 (trimmed, NFC, without
 # "="), so any character and any length work there; ComfyUI's sign-in page encodes what
 # is typed the same way. Only the sign-in page takes it, slowed down for every try (the
-# cookie and the header use the pod's own token). Never an unresolved Runpod secret,
-# which anyone could guess. When the password is not used, the sign-in page says why
-# (COMFYUI_CHAT_PASSWORD_NOTE), so nobody is left looking for a token.
+# cookie and the header use the pod's own token). When the password is not used, the
+# sign-in page says why (COMFYUI_CHAT_PASSWORD_NOTE), so nobody is left looking for a token.
 chat_password="${WEBUI_ADMIN_PASSWORD:-}"
 if [[ "$chat_password" == *"{{"* ]]; then
-    say "WEBUI_ADMIN_PASSWORD names a Runpod secret that was not found: ComfyUI's port"
-    say "will not take it. Create the secret under Runpod > Secrets, or fix the name."
-    COMFY_TOKEN_ENV+=("COMFYUI_CHAT_PASSWORD_NOTE=unresolved")
+    # Never the chat's password as it is: anyone could guess that text.
+    say "WEBUI_ADMIN_PASSWORD names a Runpod secret that was not found. Create the secret"
+    say "under Runpod > Secrets, or fix the name, and start the pod again."
+    exit 1
 elif [[ -n "${chat_password//[[:space:]]/}" ]]; then
     chat_token=$(python3 -c 'import base64, os, unicodedata
 p = unicodedata.normalize("NFC", os.environ["WEBUI_ADMIN_PASSWORD"].strip())
@@ -166,17 +173,10 @@ else
     install_site /opt/arthouse-stack/nginx-waiting.conf
 fi
 
-# ----- The LLM is chosen by the template, not by the image ----------------------
+# ----- The LLM (chosen by llm-config.sh, above) ---------------------------------
 # LLM_URL=none: no LLM here; the chat uses a provider set up in Open WebUI.
 LLM_LOCAL=yes
-if [[ "$CHAT" == off || "${LLM_URL:-}" == none ]]; then
-    LLM_LOCAL=no
-elif [[ -z "${LLM_URL:-}" ]]; then
-    say "LLM_URL is not set. Set it to the direct link of a .gguf file (a tested model is"
-    say "in chat/presets/ of the comfyui-docker repo), or to none to use a provider set up"
-    say "in Open WebUI (Admin > Settings > Connections), and start the pod again."
-    exit 1
-fi
+[[ "$CHAT" == off || "$LLM_URL" == none ]] && LLM_LOCAL=no
 
 # "none" clears a variable. A template cannot be overridden with an empty value
 # (Runpod drops it), so a pod that swaps the LLM needs a way to drop the template's

@@ -113,32 +113,38 @@ reply at any level.
 ## Changing the LLM
 
 The model has to be a GGUF, support tool calling in its chat template and fit in ~42 GB
-together with the context of all its conversations. Change `LLM_URL` and `MMPROJ_URL`, and
-set `LLM_SHA256` and `MMPROJ_SHA256` to `none` (or to the new files' hashes): the
-template's hashes would refuse the new files. A model split in parts lists every part in
-`LLM_URL`, separated by spaces, with one hash per part in the same order. Without a vision
-projector, set `MMPROJ_URL` to `none`. The `none` value exists because Runpod ignores an
-empty override. Check `LLM_EXTRA_ARGS` and `LLM_PARALLEL` too: `--reasoning-effort low`
-only works with models whose template accepts that level, the sampling values are Qwen's,
-and a dense model needs far more VRAM per conversation. `LLM_CTX` is the context of each
-conversation and `LLM_PARALLEL` how many the LLM answers at the same time, each with its
-own `LLM_CTX`. Every new model needs testing: its behavior, refusals included, changes
+together with the context of all its conversations.
+
+The easy way is [comfyforge.app](https://comfyforge.app): turn on **Chat assistant**, pick a
+tested model under **Chat model**, or paste the link of another one, and publish. The model
+goes in the config, so `CONFIG_URL` is the only variable to change.
+
+You can also set it on the pod, which then ignores the config's model. Set `LLM_URL`, and
+`MMPROJ_URL` for a model that sees images. A model split in parts lists every part in
+`LLM_URL`, separated by spaces; `LLM_SHA256`, optional, takes one hash per part in the same
+order. `LLM_CTX` is the context of each conversation: set it to `98304`, because the default
+of 32768 is almost all taken by the chat's instructions. `LLM_PARALLEL` is how many
+conversations the LLM answers at the same time, each with its own `LLM_CTX`; a dense model
+needs far more VRAM for each. `LLM_EXTRA_ARGS` takes other llama-server flags; in the
+presets', `--reasoning-effort low` only works with models whose template accepts that level,
+and the sampling values are Qwen's. Every new model needs testing: its behavior, refusals included, changes
 from one model to the next.
 
 The tested models are in [`presets/`](https://github.com/tcpassos/comfyui-docker/tree/master/chat/presets).
-Set every variable of the file you pick on the pod:
+comfyforge.app offers them. To set one on the pod, use every variable of its file:
 
 | Preset | VRAM | Conversations at once | Tokens a second |
 |---|---|---|---|
-| Qwen4 35B-A3B at 3 bits, the template's | ~21 GB | 2 | ~94 (RTX A5000) |
+| Qwen4 35B-A3B at 3 bits, the default | ~21 GB | 2 | ~94 (RTX A5000) |
 | Inkling 2 Mini at 3 bits, the lightest | ~14 GB | 1 | ~69 (RTX A5000) |
-| Qwen4 35B-A3B at 4 bits, the template's until 0.21 | ~31 GB | 4 | ~80 (A40) |
+| Qwen4 35B-A3B at 4 bits, the default until 0.21 | ~31 GB | 4 | ~80 (A40) |
 
 Inkling writes plainer prompts than Qwen4, and weaker Portuguese.
 
 ## An LLM of your own
 
-Set `LLM_URL` to `none` and the pod skips the model download and llama-server: the GPU
+At comfyforge.app, choose your provider's API as the chat model, or set `LLM_URL` to `none` on
+the pod. It then skips the model download and llama-server: the GPU
 is ComfyUI's alone (24 GB is enough for images) and the volume needs about 30 GB less.
 Once the chat opens:
 

@@ -200,7 +200,7 @@ Deploy → wait for "Running".
 ### 3. First boot
 
 **Takes 5–15 min** because the entrypoint will:
-1. Resolve `config.json`: download from `CONFIG_URL`, or use `/opt/baked-config.json` if the image was built with [ComfyForge](https://comfyforge.app), or use an existing `/workspace/config.json` from the volume. If none is available, the pod aborts.
+1. Resolve `config.json`: download from `CONFIG_URL`, or use an existing `/workspace/config.json` from the volume, or use `/opt/baked-config.json` if the image was built with [ComfyForge](https://comfyforge.app). If none is available, the pod aborts.
 2. Clone the custom nodes listed in `nodes[]`.
 3. `pip install` the requirements of each node.
 4. Download the models listed in `models[]` (HF / Civitai using the tokens from the env vars).
@@ -318,6 +318,7 @@ SSH into the pod and edit `/workspace/config.json`. Schema:
   - `category` → fallback, equivalent to `path: "models/<category>"`.
   - `filename` optional (derived from the URL if missing).
 - `workflows[]` — Each item: `url` + optional `filename`. Downloaded to `/workspace/user/default/workflows/`.
+- `chat` — optional, read only by the [chat image](chat/README.md#which-llm-runs): the chat's LLM, or no chat at all. This image ignores it.
 
 > Invalid JSON is detected on boot (`jq empty`) and aborts with a clear message.
 
