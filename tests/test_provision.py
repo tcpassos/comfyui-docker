@@ -79,5 +79,37 @@ class ReplacedModelTest(unittest.TestCase):
             self.own.unlink()
 
 
+class RequirementsTest(unittest.TestCase):
+    """`requirements: false` on a node: its requirements.txt is never installed."""
+
+    def test_left_out_now_and_at_the_next_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "bin").mkdir()
+            for tool in ("uv", "pip"):   # writes down what it is asked to install
+                (base / "bin" / tool).write_text(f'#!/bin/sh\necho "$@" >> {base}/asked\n')
+                (base / "bin" / tool).chmod(0o755)
+            for name in ("alone", "plain"):
+                (base / name).mkdir()
+                (base / name / "requirements.txt").write_text("something\n")
+                for args in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t",
+                                                          "-c", "commit.gpgsign=false", "commit", "-qm", "x"]):
+                    subprocess.run(["git", "-C", str(base / name), *args], check=True)
+            config = base / "config.json"
+            env = {**os.environ, "CONFIG": str(config), "PROVISION_TARGET": str(base / "workspace"),
+                   "MODELS_DIR": str(base / "workspace/models"), "COMFY_MODELS_OBJECT_STORE": "",
+                   "COMFY_SCRATCH_DIR": tmp + "/scratch", "PATH": f"{base}/bin:{os.environ['PATH']}"}
+            nodes = [{"url": f"file://{base}/alone", "requirements": False}, f"file://{base}/plain"]
+            # The second start: only the marker says it. The third: the config asks for them.
+            for listed in (nodes, [], [nodes[0]["url"]]):
+                config.write_text(json.dumps({"nodes": listed, "models": []}))
+                (base / "asked").unlink(missing_ok=True)
+                done = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                asked = (base / "asked").read_text()
+                self.assertIn("custom_nodes/plain/requirements.txt", asked)
+                self.assertEqual("alone" in asked, listed == [nodes[0]["url"]])
+
+
 if __name__ == "__main__":
     unittest.main()
