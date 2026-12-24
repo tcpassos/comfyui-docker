@@ -8,12 +8,12 @@
 - registers the integrations that come with arthouse (its skills/<id>/ folders that hold
   an integration.json): a remote MCP server limited to a list of tools, plus a skill
   that tells the LLM how to use it;
-- creates or updates the "arthouse" model: the LLM plus those tools and skills, native
-  function calling, vision on, the generate-image skill as its system prompt, and
-  starter prompts for the empty chat screen;
-- hides the bare LLM and makes "arthouse" the default model;
-- switches on Open WebUI's context compaction near the end of the LLM's context, with a
-  summary written without reasoning, without tools and within a length.
+- saves arthouse's own instructions as the "arthouse" skill;
+- makes those tools and skills, native function calling and vision the defaults of every
+  model (Admin > Settings > Models), so arthouse works with any LLM picked in the chat,
+  and puts starter prompts on the empty chat screen;
+- switches on Open WebUI's context compaction, for this setup's own LLM near the end of
+  its context, with a summary within a length.
 
 It runs in two places: on the pod, beside arthouse, and in the light chat image (lite/),
 on a computer of the user's, with arthouse on a pod. There ARTHOUSE_SKILLS_FROM=mcp has
@@ -21,7 +21,8 @@ it read arthouse's instructions over MCP, and wait for a pod that is off.
 
 What this script owns it rewrites on every boot. What the user set in Open WebUI is
 kept: an integration switched on or off (External Tools), tool servers and skills of
-their own, starter prompts they edited, and compaction and summary settings they changed.
+their own, the model defaults and the default LLM they chose, starter prompts they edited,
+and compaction and summary settings they changed.
 """
 from __future__ import annotations
 
@@ -85,6 +86,11 @@ STATE = os.path.join(DATA, "arthouse-provision.json")
 LLM_CTX = int(os.environ.get("LLM_CTX") or 32768)
 COMPACT_AT = 0.65
 COMPACT_RESERVE = 24576
+# That is for this setup's own LLM, in its own settings. Any other uses Open WebUI's
+# threshold, which suits the 128k and more of a provider's model, unless the user sets one
+# in that model's settings. No model's threshold may pass the cap, so it is out of the way.
+COMPACT_OTHERS = 80000
+COMPACT_CAP = 1000000
 # How Open WebUI asks for the summary. Its own prompt asks for "concise, but complete"
 # with no length, so each summary rewrote the last one and grew, and with it the part of
 # every request that never goes away. In English, like the chat's other instructions.
@@ -262,6 +268,16 @@ def call(path: str, body=None, token: str | None = None, method: str | None = No
     return json.loads(raw) if raw else None
 
 
+def find(path: str, token: str) -> dict | None:
+    """What is at `path`, or None: Open WebUI says 401 or 404 for what is not there."""
+    try:
+        return call(path, token=token)
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (401, 404):
+            raise
+        return None
+
+
 def wait_ready() -> None:
     for _ in range(300):
         try:
@@ -349,12 +365,14 @@ def arthouse_auth() -> dict:
     return {"auth_type": "bearer", "key": ARTHOUSE_TOKEN}
 
 
-def register_servers(token: str, integrations: list[dict], state: dict) -> None:
+def register_servers(token: str, integrations: list[dict], state: dict) -> set[str]:
     """arthouse, danbooru and the integrations, next to the servers the user added.
 
     For an integration, the url, the token and the list of allowed tools are set again
     on every boot: with a token, that list is what keeps the LLM to reading. Whether it
     is on is the user's switch (Admin > Settings > External Tools) and is kept.
+
+    Returns the ids of the servers an earlier version registered and this one does not.
     """
     existing = (call("/api/v1/configs/tool_servers", token=token) or {}) \
         .get("TOOL_SERVER_CONNECTIONS") or []
@@ -394,28 +412,42 @@ def register_servers(token: str, integrations: list[dict], state: dict) -> None:
         print(f"[webui] kept {len(kept)} tool server(s) added in Open WebUI", flush=True)
     call("/api/v1/configs/tool_servers", {"TOOL_SERVER_CONNECTIONS": servers + kept}, token)
     state["servers"] = sorted(ours)
+    return gone
 
 
-def upsert_skills(token: str, integrations: list[dict]) -> None:
-    """One Open WebUI skill per integration, active while the integration is on."""
-    for item in integrations:
-        form = {"id": item["id"], "name": item["skill_name"],
-                "description": item["skill_description"], "content": item["skill"],
-                "is_active": item["on"]}
-        try:
-            try:
-                call(f"/api/v1/skills/id/{item['id']}", token=token)
-            except urllib.error.HTTPError as exc:
-                if exc.code not in (401, 404):
-                    raise
-                call("/api/v1/skills/create", form, token)
-            else:
-                call(f"/api/v1/skills/id/{item['id']}/update", form, token)
-            item["has_skill"] = True
-        except urllib.error.HTTPError as exc:
-            item["has_skill"] = False
-            warn(f"skill '{item['id']}' not saved ({exc.code} {exc.read()[:200]!r}); "
-                 "the integration works without its instructions")
+def save_skill(token: str, form: dict) -> bool:
+    try:
+        old = find(f"/api/v1/skills/id/{form['id']}", token)
+        path = f"/api/v1/skills/id/{form['id']}/update" if old else "/api/v1/skills/create"
+        call(path, form, token)
+        return True
+    except urllib.error.HTTPError as exc:
+        warn(f"skill '{form['id']}' not saved ({exc.code} {exc.read()[:200]!r}); "
+             "its tools work without the instructions")
+        return False
+
+
+def upsert_skills(token: str, integrations: list[dict], skills: list[str] | None,
+                  note: str, old: dict) -> list[str]:
+    """arthouse's skill, and one per integration, active while the integration is on.
+    Returns the ids of those that are there.
+
+    `skills` is None when arthouse did not answer: its skill keeps the instructions it
+    has, and `note` says so in its description. Whether it is active is the user's switch
+    (Workspace > Skills)."""
+    before = find("/api/v1/skills/id/arthouse", token) or {}
+    if skills is not None:
+        content = instructions(skills)
+    else:
+        content = before.get("content") or (old.get("params") or {}).get("system") \
+            or chat_rules().lstrip()
+    forms = [{"id": "arthouse", "name": "arthouse",
+              "description": "How to draw through ComfyUI" + (f" ({note})" if note else ""),
+              "content": content, "is_active": before.get("is_active", True)}]
+    forms += [{"id": item["id"], "name": item["skill_name"],
+               "description": item["skill_description"], "content": item["skill"],
+               "is_active": item["on"]} for item in integrations]
+    return [form["id"] for form in forms if save_skill(token, form)]
 
 
 def digest(value) -> str:
@@ -477,7 +509,7 @@ def chat_rules() -> str:
     return CHAT_RULES + (NO_ATTACHMENTS_RULE if SKILLS_FROM == "mcp" else "")
 
 
-def system_prompt(skills: list[str]) -> str:
+def instructions(skills: list[str]) -> str:
     system = ""
     for text in skills:
         if text.startswith("---"):
@@ -486,95 +518,175 @@ def system_prompt(skills: list[str]) -> str:
     return system + chat_rules()
 
 
-def upsert_model(token: str, integrations: list[dict], state: dict,
-                 skills: list[str] | None, note: str = "") -> None:
-    """Create or update the "arthouse" model. `skills` is None when arthouse did not
-    answer: the model keeps the instructions it has, and `note` says so under its name."""
-    try:
-        old = call("/api/v1/models/model?id=arthouse", token=token) or {}
-    except urllib.error.HTTPError:
-        old = {}
-    if not old:
-        # What the user attached to the model under its old name comes along.
-        try:
-            meta_from = call(f"/api/v1/models/model?id={OLD_NAME}", token=token) or {}
-        except urllib.error.HTTPError:
-            meta_from = {}
-    else:
-        meta_from = old
-    meta, params = dict(meta_from.get("meta") or {}), dict(meta_from.get("params") or {})
+def old_model(token: str) -> dict:
+    """The "arthouse" model of a volume from before 0.24, which held the tools and the
+    instructions on top of one LLM."""
+    for name in ("arthouse", OLD_NAME):
+        if model := find(f"/api/v1/models/model?id={name}", token):
+            return model
+    return {}
 
-    on = [i for i in integrations if i["on"]]
-    managed = {"arthouse", "danbooru", OLD_NAME} | {i["id"] for i in integrations} \
-        | set(state.get("servers", []))
-    tool_ids = ["server:mcp:arthouse"] + (["server:mcp:danbooru"] if DANBOORU_TOKEN else []) \
-        + [f"server:mcp:{i['id']}" for i in on]
-    # Tools and skills the user attached to the model in Open WebUI stay attached.
-    tool_ids += [t for t in meta.get("toolIds") or []
-                 if t not in tool_ids and t.removeprefix("server:mcp:") not in managed]
-    skill_ids = [i["id"] for i in on if i.get("has_skill")]
-    skill_ids += [s for s in meta.get("skillIds") or [] if s not in skill_ids and s not in managed]
 
-    # An integration's skill is part of the instructions of every conversation, not
-    # something the LLM has to remember to open: keep Open WebUI's skill tool off.
-    builtin = {**(meta.get("builtinTools") or {}), "skills": False}
-    # Open WebUI's own tools (notes, calendar, automations, knowledge: about 30 of
-    # them) cost a local LLM thousands of tokens per message and are not what this
-    # chat is for. Off on a new volume; switched back on in the model's settings, they
-    # stay on.
-    # "usage" has the LLM report the tokens of each reply, which the context meter and
-    # the compaction count from.
-    caps = {"builtin_tools": False, **(meta.get("capabilities") or {}),
-            "vision": True, "usage": True}
+def picked_llm(old: dict, state: dict) -> str:
+    """The LLM the user had put under the "arthouse" model in place of this setup's."""
+    base = old.get("base_model_id") or ""
+    return "" if base in (LLM_ID, state.get("pod_llm"), f"{OLD_NAME}-llm") else base
 
-    # Starter prompts: the chat's own, then each integration's that is on. A list
-    # the user edited in Open WebUI is no longer the one saved here, and is kept.
-    prompts = [suggestion(s) for s in STARTERS] + [s for i in on for s in i["suggestions"]]
-    current = meta.get("suggestion_prompts")
-    if current and digest(current) != state.get("suggestions"):
+
+def save_llm(token: str, llm: str, change) -> None:
+    """Change the settings Open WebUI has for an LLM (Admin > Settings > Models), keeping
+    the rest. Those of an LLM that is not there now wait for it, unseen."""
+    query = urllib.parse.quote(llm, safe="")
+    before = find(f"/api/v1/models/model?id={query}", token) or {}
+    model = {"id": llm, "name": before.get("name") or llm, "base_model_id": None,
+             "meta": dict(before.get("meta") or {}), "params": dict(before.get("params") or {}),
+             "is_active": before.get("is_active", True)}
+    change(model)
+    call(f"/api/v1/models/model/update?id={query}" if before else "/api/v1/models/create",
+         model, token)
+
+
+def carry_over(token: str, state: dict, old: dict, skill_ids: list[str]) -> None:
+    """Give the LLM under the "arthouse" model what the user had set on that model and is
+    not a default for every LLM now: a temperature, a knowledge base, who may use it."""
+    ours = {"toolIds", "skillIds", "capabilities", "builtinTools", "suggestion_prompts",
+            "description", "hidden"}
+
+    def change(model: dict) -> None:
+        for part, skip in (("meta", ours), ("params", {"system", "function_calling"})):
+            for key, value in (old.get(part) or {}).items():
+                if key not in skip and value is not None and model[part].get(key) is None:
+                    model[part][key] = value
+
+    llm = picked_llm(old, state) or LLM_ID
+    save_llm(token, llm, change)
+    # That model hid the bare LLM of the setup, which may not be the one in use now.
+    for hidden in {llm, LLM_ID, state.get("pod_llm") or LLM_ID}:
+        if find(f"/api/v1/models/model?id={urllib.parse.quote(hidden, safe='')}", token):
+            save_llm(token, hidden, lambda model: model["meta"].pop("hidden", None))
+    if old.get("access_grants"):
+        share(token, f"/api/v1/models/model?id={urllib.parse.quote(llm, safe='')}",
+              "/api/v1/models/model/access/update", {"id": llm}, old["access_grants"])
+        if "arthouse" in skill_ids:
+            share(token, "/api/v1/skills/id/arthouse", "/api/v1/skills/id/arthouse/access/update",
+                  {}, old["access_grants"])
+
+
+def share(token: str, path: str, update: str, body: dict, grants: list[dict]) -> None:
+    """Add who may use a model or a skill to those who already may."""
+    keys = ("principal_type", "principal_id", "permission")
+    both = ((find(path, token) or {}).get("access_grants") or []) + grants
+    unique = {tuple(g.get(k) for k in keys): {k: g.get(k) for k in keys} for g in both}
+    call(update, {**body, "access_grants": list(unique.values())}, token)
+
+
+def set_llm_threshold(token: str, state: dict, old: dict) -> None:
+    """When to summarise with this setup's own LLM, for its context. A value the user
+    changed is kept, also one they had set for the whole chat while this LLM was its only
+    one."""
+    saved = state.setdefault("llm_thresholds", {})
+    ours = max(int(LLM_CTX * COMPACT_AT), LLM_CTX - COMPACT_RESERVE)
+    before = state.get("compaction")
+    now = (call("/api/v1/chats/config", token=token) or {}).get("CONTEXT_COMPACTION_TOKEN_THRESHOLD")
+    # COMPACT_OTHERS: written by this setup, on a first try that stopped halfway.
+    theirs = now if old and before and now not in (before[1], COMPACT_OTHERS) else None
+
+    def change(model: dict) -> None:
+        params = model["params"]
+        if params.get("compact_token_threshold") in (None, saved.get(LLM_ID)):
+            params["compact_token_threshold"] = theirs or ours
+            saved[LLM_ID] = ours
+        print(f"[webui] '{LLM_ID}' summarises at {params['compact_token_threshold']} of "
+              f"{LLM_CTX} tokens", flush=True)
+
+    save_llm(token, LLM_ID, change)
+
+
+def set_model_defaults(token: str, state: dict, old: dict, gone: set[str],
+                       skill_ids: list[str]) -> None:
+    """Give every model arthouse's tools and instructions, and choose the first LLM.
+
+    Open WebUI adds these defaults to each model that does not say otherwise. After the
+    first boot only what is new goes in: a tool the user took out stays out, and the
+    default LLM is theirs. The skills are put back every time, because saving that page in
+    Open WebUI drops them; to be without one, the user switches it off in Workspace >
+    Skills.
+    """
+    cfg = call("/api/v1/configs/models", token=token) or {}
+    before = json.dumps(cfg, sort_keys=True)
+    meta, params = dict(cfg.get("DEFAULT_MODEL_METADATA") or {}), dict(cfg.get("DEFAULT_MODEL_PARAMS") or {})
+    old_meta = old.get("meta") or {}
+
+    def merged(ours: list[str], *lists, prefix: str = "") -> list[str]:
+        left = {prefix + name for name in gone}
+        found = [x for ids in (*lists, ours) for x in ids or [] if x not in left]
+        return list(dict.fromkeys(found))
+
+    tools = [f"server:mcp:{name}" for name in state["servers"]
+             if name != "danbooru" or DANBOORU_TOKEN]
+    new = [t for t in tools if t not in state.get("default_tools", [])]
+    meta["toolIds"] = merged(new, meta.get("toolIds"), old_meta.get("toolIds"),
+                             prefix="server:mcp:")
+    meta["skillIds"] = merged(skill_ids, meta.get("skillIds"), old_meta.get("skillIds"))
+    state["default_tools"] = tools
+
+    if not state.get("defaults"):
+        # Open WebUI's own tools (notes, calendar, automations, knowledge: about 30 of
+        # them) cost a local LLM thousands of tokens per message and are not what this
+        # chat is for. "usage" has the LLM report the tokens of each reply, which the
+        # context meter and the compaction count from. An integration's skill is part of
+        # the instructions of every conversation, not something the LLM has to remember
+        # to open: Open WebUI's skill tool stays off.
+        meta["capabilities"] = {**(meta.get("capabilities") or {}), "builtin_tools": False,
+                                "vision": True, "usage": True,
+                                **(old_meta.get("capabilities") or {})}
+        meta["builtinTools"] = {**(meta.get("builtinTools") or {}),
+                                **(old_meta.get("builtinTools") or {}), "skills": False}
+        params["function_calling"] = "native"
+
+    ours = picked_llm(old, state) or (LLM_ID if LLM_BASE_URL else "")
+    replaced = {"arthouse", OLD_NAME, state.get("pod_llm")} - {LLM_ID if LLM_BASE_URL else None}
+    default = [m for m in (cfg.get("DEFAULT_MODELS") or "").split(",") if m]
+    # Empty is the user's choice too, unless there was no LLM of ours to put there.
+    first = not state.get("defaults") or not state.get("pod_llm")
+    if any(m in replaced for m in default) or (not default and first and ours):
+        cfg["DEFAULT_MODELS"] = ours or None
+        print(f"[webui] default LLM: {ours or 'none'}", flush=True)
+    cfg["MODEL_ORDER_LIST"] = [m for m in cfg.get("MODEL_ORDER_LIST") or [] if m not in replaced]
+    cfg["DEFAULT_MODEL_METADATA"], cfg["DEFAULT_MODEL_PARAMS"] = meta, params
+    cfg.setdefault("DEFAULT_MODELS", None)
+    cfg.setdefault("DEFAULT_PINNED_MODELS", None)
+    if json.dumps(cfg, sort_keys=True) != before:
+        call("/api/v1/configs/models", cfg, token)
+    state["defaults"] = True
+    print(f"[webui] every model has the tools {', '.join(meta['toolIds']) or 'none'} and the "
+          f"skills {', '.join(meta['skillIds']) or 'none'}", flush=True)
+
+
+def set_starters(token: str, integrations: list[dict], state: dict, old: dict) -> None:
+    """Starter prompts: the chat's own, then each integration's that is on. A list the
+    user edited in Open WebUI is no longer the one saved here, and is kept."""
+    wanted = [suggestion(s) for s in STARTERS] \
+        + [s for i in integrations if i["on"] for s in i["suggestions"]]
+    current = (call("/api/config", token=token) or {}).get("default_prompt_suggestions")
+    edited = (old.get("meta") or {}).get("suggestion_prompts")
+    if edited and digest(edited) != state.get("suggestions"):
+        wanted = edited
+    elif current is not None and digest(current) != state.get("suggestions"):
         print("[webui] starter prompts were edited in Open WebUI, kept", flush=True)
-    else:
-        meta["suggestion_prompts"] = prompts or None
-        state["suggestions"] = digest(prompts) if prompts else None
-
-    if skills is not None:
-        system = system_prompt(skills)
-    else:
-        system = params.get("system") or chat_rules().lstrip()
-    meta.update({"description": "Chat that draws through ComfyUI" + (f" ({note})" if note else ""),
-                 "toolIds": tool_ids,
-                 "skillIds": skill_ids, "builtinTools": builtin,
-                 "capabilities": caps})
-    params.update({"system": system, "function_calling": "native"})
-    # The LLM under the model: the pod's own, unless the person picked another one in
-    # Open WebUI (a provider of their own, LLM_URL=none), which stays picked. Reset by
-    # choosing the pod's LLM again.
-    base = LLM_ID
-    picked = old.get("base_model_id")
-    ours = {LLM_ID, state.get("pod_llm"), f"{OLD_NAME}-llm"}
-    if picked and picked not in ours:
-        base = picked
-        print(f"[webui] the 'arthouse' model keeps the LLM picked in Open WebUI: {picked}",
-              flush=True)
-    state["pod_llm"] = LLM_ID
-    model = {"id": "arthouse", "name": "arthouse", "base_model_id": base, "meta": meta,
-             "params": params, "access_control": None, "is_active": True}
-    if old:
-        call("/api/v1/models/model/update?id=arthouse", model, token)
-        print("[webui] model 'arthouse' updated", flush=True)
-    else:
-        call("/api/v1/models/create", model, token)
-        print("[webui] model 'arthouse' created", flush=True)
-    print(f"[webui] skills: {', '.join(skill_ids) or 'none'}; "
-          f"starter prompts: {len(meta.get('suggestion_prompts') or [])}", flush=True)
+        return
+    if current != wanted:
+        call("/api/v1/configs/suggestions", {"suggestions": wanted}, token)
+    if wanted is not edited:
+        state["suggestions"] = digest(wanted)
 
 
 def set_compaction(token: str, state: dict) -> None:
     """Summarise the older messages before the conversation outgrows the LLM's context.
 
-    Open WebUI ships this off, with a threshold of 80,000 tokens: more than most local
-    contexts, so the LLM would overflow first. The summary is written by the chat's own
-    model, with COMPACTION_PROMPT. Settings changed in Open WebUI (Admin > Settings) are
+    Open WebUI ships this off. Its threshold is for every LLM without one of its own;
+    ours has one (set_llm_threshold). The summary is written by the chat's own model, with
+    COMPACTION_PROMPT. Settings changed in Open WebUI (Admin > Settings) are
     no longer the ones saved here, and are kept.
     """
     cfg = call("/api/v1/chats/config", token=token)
@@ -588,20 +700,27 @@ def set_compaction(token: str, state: dict) -> None:
         if current != saved:
             print("[webui] context compaction was changed in Open WebUI, kept", flush=True)
             return
-    threshold = max(int(LLM_CTX * COMPACT_AT), LLM_CTX - COMPACT_RESERVE)
-    wanted = [True, threshold, threshold, COMPACTION_PROMPT]
+    wanted = [True, COMPACT_OTHERS, COMPACT_CAP, COMPACTION_PROMPT]
     if current != wanted:
         cfg.update(dict(zip(keys, wanted)))
         call("/api/v1/chats/config", cfg, token)
     state["compaction"] = wanted
-    print(f"[webui] context compaction at {threshold} of {LLM_CTX} tokens", flush=True)
+    print(f"[webui] context compaction at {COMPACT_OTHERS} tokens for other LLMs", flush=True)
+
+
+def only_llama_server(token: str) -> bool:
+    """Whether every call goes to a llama-server of ours. Open WebUI has one set of summary
+    parameters for all LLMs, so with a provider beside it they must suit both."""
+    urls = {u.rstrip("/") for u in
+            (call("/openai/config", token=token) or {}).get("OPENAI_API_BASE_URLS") or []}
+    return bool(LLM_BASE_URL) and urls <= {LLM_BASE_URL} and is_llama_server()
 
 
 def is_llama_server() -> bool:
     """Whether the LLM is a llama-server, which knows `reasoning_budget_tokens`; a
     provider's API may refuse a call that carries it. One that does not answer is taken
     for a llama-server not started yet: a provider's API is always there."""
-    if LLM_BASE_URL in ("", POD_LLM_URL):
+    if LLM_BASE_URL == POD_LLM_URL:
         return True
     req = urllib.request.Request(f"{LLM_BASE_URL}/models",
                                  headers={"Authorization": f"Bearer {LLM_API_KEY or 'none'}"})
@@ -631,7 +750,7 @@ def set_summary_params(token: str, state: dict) -> None:
     # rest: Qwen4's template refuses every summary call that carries it.
     custom = {k: v for k, v in old_custom.items() if OLD_SUMMARY_CUSTOM.get(k) != v}
     params = SUMMARY_PARAMS
-    if not is_llama_server():
+    if not only_llama_server(token):
         params = API_SUMMARY_PARAMS
         custom = {k: v for k, v in custom.items()
                   if SUMMARY_PARAMS["custom_params"].get(k) != v}
@@ -726,51 +845,41 @@ def set_llm_connection(token: str, state: dict) -> None:
              "missing")
 
 
-def hide_base_model(token: str) -> None:
-    """Hide the bare LLM from the model list: without arthouse's tools it cannot draw."""
-    entry = {"id": LLM_ID, "name": LLM_ID, "base_model_id": None,
-             "meta": {"hidden": True}, "params": {}, "access_control": None, "is_active": True}
-    try:
-        call("/api/v1/models/create", entry, token)
-    except urllib.error.HTTPError:
-        call(f"/api/v1/models/model/update?id={LLM_ID}", entry, token)
-    print(f"[webui] model '{LLM_ID}' hidden", flush=True)
-
-
-def default_to_arthouse(token: str) -> None:
-    cfg = call("/api/v1/configs/models", token=token)
-    cfg["DEFAULT_MODELS"] = "arthouse"
-    cfg["MODEL_ORDER_LIST"] = ["arthouse"]
-    call("/api/v1/configs/models", cfg, token)
-    print("[webui] default model: arthouse", flush=True)
-
-
-def drop_old_models(token: str, last_llm: str = "") -> None:
-    """The model and the hidden LLM entry a volume has from before the rename, and the
-    hidden entry of the LLM of the last boot when LLM_ALIAS names another one now."""
-    for old in (OLD_NAME, f"{OLD_NAME}-llm", last_llm):
-        if not old or old == LLM_ID:
-            continue
+def drop_old_models(token: str) -> None:
+    """The "arthouse" model of a volume from before 0.24, under both its names. A chat that
+    used it goes on with the default LLM."""
+    for name in ("arthouse", OLD_NAME, f"{OLD_NAME}-llm"):
         try:
-            call("/api/v1/models/model/delete", {"id": old}, token)
-            print(f"[webui] removed the old model '{old}'", flush=True)
+            call("/api/v1/models/model/delete", {"id": name}, token)
+            print(f"[webui] removed the old model '{name}'", flush=True)
         except urllib.error.HTTPError:
             pass
 
 
 def set_up(token: str, skills: list[str] | None, note: str = "") -> None:
+    """Each step's record is saved with it: one that a later failure left unwritten would
+    make the next boot take this setup's own values for the user's. The old model goes
+    last, since a setup that stopped halfway still needs it."""
     state, integrations = load_state(), load_integrations()
-    last_llm = state.get("pod_llm") or ""
+    old = old_model(token)
     set_llm_connection(token, state)
-    register_servers(token, integrations, state)
-    upsert_skills(token, integrations)
-    upsert_model(token, integrations, state, skills, note)
-    set_compaction(token, state)
-    set_summary_params(token, state)
+    gone = register_servers(token, integrations, state)
+    skill_ids = upsert_skills(token, integrations, skills, note, old)
+    if old:
+        carry_over(token, state, old, skill_ids)
+    if LLM_BASE_URL:
+        set_llm_threshold(token, state, old)
+        save_state(state)
+    set_model_defaults(token, state, old, gone, skill_ids)
     save_state(state)
-    hide_base_model(token)
-    default_to_arthouse(token)
-    drop_old_models(token, last_llm)
+    set_starters(token, integrations, state, old)
+    save_state(state)
+    set_compaction(token, state)
+    save_state(state)
+    set_summary_params(token, state)
+    drop_old_models(token)
+    state["pod_llm"] = LLM_ID if LLM_BASE_URL else ""
+    save_state(state)
 
 
 def main() -> None:
