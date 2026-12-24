@@ -17,9 +17,9 @@ FROM node:22-slim AS node
 # is a package. Use the arthouse of the same release. (This Python image has git.)
 FROM python:3.12 AS sources
 ARG ARTHOUSE_REPO=https://github.com/tcpassos/arthouse
-ARG ARTHOUSE_REF=v0.23.0
+ARG ARTHOUSE_REF=v0.24.0
 ARG DANBOORU_REPO=https://github.com/tcpassos/mcp-danbooru
-ARG DANBOORU_REF=v0.2.0
+ARG DANBOORU_REF=v0.3.0
 RUN git clone -q --depth 1 --branch "${ARTHOUSE_REF}" "${ARTHOUSE_REPO}" /src/arthouse \
     && git clone -q --depth 1 --branch "${DANBOORU_REF}" "${DANBOORU_REPO}" /src/mcp-danbooru
 # Of arthouse, only what runs beside the chat. Its own instructions come from the pod.

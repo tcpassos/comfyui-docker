@@ -24,6 +24,11 @@ A version of a model from Civitai or Hugging Face can take a model's place from 
 paste its link and ask to use it. After a try, the chat can delete the old one to free the
 room. With the models on a Global volume, the next pod starts with the same choice.
 
+When an image comes out with a look you like, ask the chat to keep it as a style and give
+it a name. The style holds that image's model file, steps, cfg, its LoRAs (except those
+of a saved character, place or thing) and the negative prompt, when the model used one. Name
+it in a later request to use them again on another subject.
+
 ## Video
 
 The chat also makes **video from an image** (Wan 2.2, in clips of up to 5 seconds that
@@ -102,7 +107,7 @@ llama-server crashed and was restarted.
 
 ## Reasoning effort
 
-The template sets the default (`--reasoning-effort low`). Each chat can choose its own in
+The default LLM starts at `low` (`--reasoning-effort low`). Each chat can choose its own in
 the chat's controls (Advanced Params > Reasoning Effort): `off`, `low`, `high` or `xhigh`
 for the default LLM (`none` means `off`; the field also suggests `medium` and `minimal`,
 which this model does not have, and the chat then answers with an error that lists the
@@ -219,7 +224,7 @@ A one-off LoRA needs none of this: ask for it in the chat.
 
 ## Upgrading a volume that has an earlier LLM
 
-The template's LLM is Qwen4-35B-A3B at 3 bits (~30 GB). A volume that already ran the
+The default LLM is Qwen4-35B-A3B at 3 bits (~30 GB). A volume that already ran the
 template keeps the earlier one: Qwen4 at 4 bits (~37 GB, 0.19 to 0.21) or Qwen3.8 27B
 (~18 GB, up to 0.18). On a 60 GB volume the 4-bit Qwen4 and the new one do not fit next to
 Anima (the 27B does, with little to spare), and the download stops with a message about

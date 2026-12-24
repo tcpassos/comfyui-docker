@@ -115,9 +115,9 @@ RUN test -f /usr/local/lib/comfy-config.sh \
 ENV STACK_PORT=8080 \
     INSTALL_SAGE=true \
     ARTHOUSE_REPO=https://github.com/tcpassos/arthouse \
-    ARTHOUSE_REF=v0.23.0 \
+    ARTHOUSE_REF=v0.24.0 \
     DANBOORU_REPO=https://github.com/tcpassos/mcp-danbooru \
-    DANBOORU_REF=v0.2.0 \
+    DANBOORU_REF=v0.3.0 \
     FASTEMBED_CACHE_PATH=/workspace/fastembed-cache
 
 EXPOSE 8080 8188
