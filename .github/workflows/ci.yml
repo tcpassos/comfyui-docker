@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 45
     env:
       # The arthouse the image has to work with: a commit, moved by hand.
-      ARTHOUSE_REF: a0355c1a21ffb08e077cf5ffe8eead361f54c939
+      ARTHOUSE_REF: a0cc9a4c97f6b29f016d6d15b6adfc6e0c510606
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
