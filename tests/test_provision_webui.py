@@ -7,6 +7,7 @@ import pathlib
 import socket
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -100,10 +101,10 @@ class WebUI:
             "/api/v1/configs/tool_servers": {"TOOL_SERVER_CONNECTIONS": []},
             "/api/v1/auths/admin/config": {"ENABLE_SIGNUP": True},
             "/api/v1/chats/config": {}, "/api/v1/system_model/config": {},
-            "/api/v1/configs/models": {}}
+            "/api/v1/configs/models": {}, "/api/config": {}}
 
     def answer(self, path, query, body):
-        name = query.removeprefix("id=")
+        name = urllib.parse.unquote(query.removeprefix("id="))
         if path == "/health":
             return {}
         if path == "/api/v1/auths/signin":
@@ -113,7 +114,15 @@ class WebUI:
         if path in ("/api/v1/models/create", "/api/v1/models/model/update"):
             if path.endswith("create") == (body["id"] in self.models):
                 return None
-            self.models[body["id"]] = body
+            # Who may use it stays as it was unless the call says otherwise.
+            grants = self.models.get(body["id"], {}).get("access_grants")
+            self.models[body["id"]] = {**({"access_grants": grants} if grants else {}), **body}
+            return body
+        if path == "/api/v1/models/model/access/update":
+            self.models[body["id"]]["access_grants"] = body["access_grants"]
+            return body
+        if path == "/api/v1/skills/id/arthouse/access/update":
+            self.skills["arthouse"]["access_grants"] = body["access_grants"]
             return body
         if path == "/api/v1/models/model/delete":
             return self.models.pop(body["id"], None)
@@ -122,6 +131,9 @@ class WebUI:
                 self.skills[body["id"]] = body
                 return body
             return self.skills.get(path.rsplit("/", 1)[1])
+        if path == "/api/v1/configs/suggestions":
+            self.config["/api/config"] = {"default_prompt_suggestions": body["suggestions"]}
+            return body
         key = path.removesuffix("/update")
         if body is not None:
             self.config[key] = body
@@ -168,13 +180,39 @@ def setup(monkeypatch, tmp_path, webui):
 SKILLS = ["---\nname: a\n---\n\nHow to draw.\n", "---\nname: b\n---\nHow to film.\n"]
 
 
+DEFAULTS = "/api/v1/configs/models"
+
+
+def defaults(webui):
+    return webui.config[DEFAULTS]["DEFAULT_MODEL_METADATA"]
+
+
+def test_every_llm_gets_arthouse(setup, webui):
+    setup(LLM_BASE_URL=MINE, LLM_ALIAS="vendor/model", LLM_CTX="200000",
+          DANBOORU_HTTP_TOKEN="d").set_up("t", SKILLS)
+    assert "arthouse" not in webui.models
+    assert defaults(webui)["toolIds"] == ["server:mcp:arthouse", "server:mcp:danbooru"]
+    assert defaults(webui)["skillIds"] == ["arthouse"]
+    assert defaults(webui)["capabilities"] == {"builtin_tools": False, "vision": True, "usage": True}
+    config = webui.config[DEFAULTS]
+    assert config["DEFAULT_MODEL_PARAMS"] == {"function_calling": "native"}
+    assert config["DEFAULT_MODELS"] == "vendor/model"
+    assert webui.skills["arthouse"]["content"].startswith("How to draw.\n\n\nHow to film.")
+    assert webui.config["/api/config"]["default_prompt_suggestions"][0]["title"][0] == "Make an image"
+    # LLM_CTX is the context of this LLM only.
+    assert webui.models["vendor/model"]["params"] == {"compact_token_threshold": 200000 - 24576}
+    chats = webui.config["/api/v1/chats/config"]
+    assert chats["CONTEXT_COMPACTION_TOKEN_THRESHOLD"] == 80000
+    assert chats["CONTEXT_COMPACTION_TOKEN_CAP"] >= 200000
+
+
 def test_a_pod_that_is_off_and_comes_back(setup, webui, monkeypatch):
     chat = setup(ARTHOUSE_SKILLS_FROM="mcp", LLM_BASE_URL=HOME, LLM_API_KEY="k")
     monkeypatch.setattr(chat, "is_llama_server", lambda: True)
     seen = []
 
     def skills():
-        seen.append(webui.models.get("arthouse"))
+        seen.append(webui.skills.get("arthouse"))
         if len(seen) < 4:
             raise chat.NoSkills("start the pod" if len(seen) < 3 else "too old")
         return SKILLS
@@ -182,14 +220,14 @@ def test_a_pod_that_is_off_and_comes_back(setup, webui, monkeypatch):
     monkeypatch.setattr(chat, "load_skills", skills)
     monkeypatch.setattr(chat.time, "sleep", lambda s: None)
     chat.main()
-    # The model is there from the first try, and says what is missing.
-    assert "start the pod" in seen[1]["meta"]["description"]
-    assert seen[1]["params"]["system"].startswith("## Rules for this chat")
-    assert "too old" in seen[3]["meta"]["description"]
-    model = webui.models["arthouse"]
-    assert model["meta"]["description"] == "Chat that draws through ComfyUI"
-    assert model["params"]["system"].startswith("How to draw.\n\n\nHow to film.")
-    assert "ask_for_image" in model["params"]["system"]
+    # The skill is there from the first try, and says what is missing.
+    assert "start the pod" in seen[1]["description"]
+    assert seen[1]["content"].startswith("## Rules for this chat")
+    assert "too old" in seen[3]["description"]
+    skill = webui.skills["arthouse"]
+    assert skill["description"] == "How to draw through ComfyUI"
+    assert skill["content"].startswith("How to draw.\n\n\nHow to film.")
+    assert "ask_for_image" in skill["content"]
     assert webui.config["/openai/config"]["OPENAI_API_BASE_URLS"] == [POD, HOME]
 
 
@@ -199,35 +237,177 @@ def test_a_volume_that_came_from_the_pod(setup, webui, monkeypatch, tmp_path):
     webui.models["arthouse"] = {"id": "arthouse", "base_model_id": "arthouse-llm", "meta": {},
                                 "params": {"system": "The pod's instructions."}}
     webui.models["arthouse-llm"] = {"id": "arthouse-llm"}
+    webui.config[DEFAULTS] = {"DEFAULT_MODELS": "arthouse", "MODEL_ORDER_LIST": ["arthouse"]}
     chat = setup(ARTHOUSE_SKILLS_FROM="mcp", LLM_BASE_URL=MINE, LLM_API_KEY="sk",
                  LLM_ALIAS="vendor/model")
     monkeypatch.setattr(chat, "is_llama_server", lambda: False)
     chat.set_up("t", None, "start the pod")
-    model = webui.models["arthouse"]
-    assert model["params"]["system"] == "The pod's instructions."
-    assert model["base_model_id"] == "vendor/model"
-    assert "arthouse-llm" not in webui.models and "vendor/model" in webui.models
+    assert webui.skills["arthouse"]["content"] == "The pod's instructions."
+    assert "hidden" not in webui.models["vendor/model"]["meta"]
+    assert webui.config[DEFAULTS]["DEFAULT_MODELS"] == "vendor/model"
+    assert webui.config[DEFAULTS]["MODEL_ORDER_LIST"] == []
     assert webui.config["/openai/config"] == connections([MINE], ["sk"])
     params = webui.config["/api/v1/system_model/config"]["SYSTEM_MODEL_PARAMS"]
     assert params == {"max_tokens": 4096, "custom_params": {}}
 
 
-def test_an_llm_picked_in_open_webui_stays(setup, webui):
+ALL = {"principal_type": "user", "principal_id": "*", "permission": "read"}
+
+
+def test_what_the_user_gave_the_old_model_comes_along(setup, webui, tmp_path):
+    (tmp_path / "arthouse-provision.json").write_text(json.dumps(
+        {"pod_llm": "arthouse-llm", "servers": ["arthouse", "left"], "llm_url": POD}))
+    mine = [{"title": ["Mine", ""], "content": "mine"}]
+    webui.models["arthouse"] = {
+        "id": "arthouse", "base_model_id": "arthouse-llm",
+        "meta": {"toolIds": ["server:mcp:arthouse", "server:mcp:left", "server:mcp:theirs"],
+                 "skillIds": ["their-skill"], "capabilities": {"builtin_tools": True},
+                 "knowledge": [{"id": "k"}],
+                 "suggestion_prompts": mine},
+        "params": {"system": "old", "function_calling": "native", "temperature": 0.3},
+        "access_grants": [ALL]}
+    webui.models["arthouse-llm"] = {"id": "arthouse-llm", "meta": {"hidden": True}, "params": {}}
+    setup(LLM_BASE_URL=POD).set_up("t", SKILLS)
+    assert defaults(webui)["toolIds"] == ["server:mcp:arthouse", "server:mcp:theirs"]
+    assert defaults(webui)["skillIds"] == ["their-skill", "arthouse"]
+    assert defaults(webui)["capabilities"]["builtin_tools"] is True
+    assert webui.config["/api/config"]["default_prompt_suggestions"] == mine
+    llm = webui.models["arthouse-llm"]
+    assert llm["meta"] == {"knowledge": [{"id": "k"}]}
+    assert llm["params"] == {"temperature": 0.3, "compact_token_threshold": 21299}
+    assert llm["access_grants"] == webui.skills["arthouse"]["access_grants"] == [ALL]
+    assert "arthouse" not in webui.models
+
+
+def test_an_llm_picked_under_the_old_model_becomes_the_default(setup, webui, tmp_path):
+    (tmp_path / "arthouse-provision.json").write_text(json.dumps({"pod_llm": "arthouse-llm"}))
+    webui.models["arthouse"] = {"id": "arthouse", "base_model_id": "their/model", "meta": {},
+                                "params": {"temperature": 0.3}}
+    webui.config[DEFAULTS] = {"DEFAULT_MODELS": "arthouse"}
+    setup().set_up("t", SKILLS)   # LLM_URL=none
+    assert webui.config[DEFAULTS]["DEFAULT_MODELS"] == "their/model"
+    assert list(webui.models) == ["their/model"]
+    assert webui.models["their/model"]["params"] == {"temperature": 0.3}
+
+
+@pytest.mark.parametrize("env", [{}, {"LLM_BASE_URL": MINE, "LLM_ALIAS": "other"}])
+def test_the_llm_the_old_model_hid_is_seen_again(setup, webui, tmp_path, env):
+    """Also when the volume is moved to a chat with another LLM and comes back later."""
+    (tmp_path / "arthouse-provision.json").write_text(json.dumps({"pod_llm": "arthouse-llm"}))
+    webui.models["arthouse"] = {"id": "arthouse", "base_model_id": "their/model",
+                                "access_grants": [ALL]}
+    group = {**ALL, "principal_type": "group", "principal_id": "g"}
+    webui.models["their/model"] = {"id": "their/model", "access_grants": [group, ALL]}
+    webui.models["arthouse-llm"] = {"id": "arthouse-llm", "meta": {"hidden": True}}
+    setup(**env).set_up("t", SKILLS)
+    assert "hidden" not in webui.models["arthouse-llm"]["meta"]
+    # Those who could already use the LLM still can.
+    assert webui.models["their/model"]["access_grants"] == [group, ALL]
+
+
+def test_a_skill_that_is_not_saved_does_not_stop_the_setup(setup, webui, monkeypatch):
+    webui.models["arthouse"] = {"id": "arthouse", "base_model_id": "arthouse-llm",
+                                "access_grants": [ALL]}
     chat = setup(LLM_BASE_URL=POD)
+    monkeypatch.setattr(chat, "save_skill", lambda *args: False)
     chat.set_up("t", SKILLS)
-    webui.models["arthouse"]["base_model_id"] = "their/model"
+    assert "arthouse" not in webui.models and webui.models["arthouse-llm"]["access_grants"] == [ALL]
+
+
+def test_a_compaction_limit_whose_record_was_lost(setup, webui, tmp_path):
+    (tmp_path / "arthouse-provision.json").write_text(json.dumps(
+        {"pod_llm": "arthouse-llm", "compaction": [True, 21299, 21299, ""]}))
+    webui.models["arthouse"] = {"id": "arthouse", "base_model_id": "arthouse-llm"}
+    webui.config["/api/v1/chats/config"] = {"CONTEXT_COMPACTION_TOKEN_THRESHOLD": 80000}
+    setup(LLM_BASE_URL=POD).set_up("t", SKILLS)
+    assert webui.models["arthouse-llm"]["params"]["compact_token_threshold"] == 21299
+
+
+def test_a_compaction_limit_of_the_user_goes_to_the_llm(setup, webui, tmp_path):
+    (tmp_path / "arthouse-provision.json").write_text(json.dumps(
+        {"pod_llm": "arthouse-llm", "compaction": [True, 21299, 21299, ""]}))
+    webui.models["arthouse"] = {"id": "arthouse", "base_model_id": "arthouse-llm"}
+    webui.config["/api/v1/chats/config"] = {"CONTEXT_COMPACTION_TOKEN_THRESHOLD": 9000}
+    for _ in range(2):
+        setup(LLM_BASE_URL=POD).set_up("t", SKILLS)
+        assert webui.models["arthouse-llm"]["params"]["compact_token_threshold"] == 9000
+
+
+@pytest.mark.parametrize("step", ["set_model_defaults", "set_starters", "set_compaction",
+                                  "set_summary_params", "drop_old_models"])
+def test_a_setup_that_stopped_halfway(setup, webui, monkeypatch, step):
+    """Its own values are not taken for the user's: they still follow what changes."""
+    chat = setup(LLM_BASE_URL=POD, LLM_CTX="98304")
+    with monkeypatch.context() as broken:
+        broken.setattr(chat, step, lambda *args: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            chat.set_up("t", SKILLS)
+    chat = setup(LLM_BASE_URL=POD, LLM_CTX="32768")
+    monkeypatch.setattr(chat, "STARTERS", chat.STARTERS[:1])
     chat.set_up("t", SKILLS)
-    assert webui.models["arthouse"]["base_model_id"] == "their/model"
+    assert webui.models["arthouse-llm"]["params"]["compact_token_threshold"] == 21299
+    assert len(webui.config["/api/config"]["default_prompt_suggestions"]) == 1
+    assert webui.config[DEFAULTS]["DEFAULT_MODELS"] == "arthouse-llm"
+
+
+def test_what_the_user_chose_stays(setup, webui):
+    chat = setup(LLM_BASE_URL=POD, DANBOORU_HTTP_TOKEN="d")
+    chat.set_up("t", SKILLS)
+    config = webui.config[DEFAULTS]
+    config["DEFAULT_MODELS"] = "their/model"
+    config["DEFAULT_MODEL_PARAMS"] = {"function_calling": "default"}
+    # Saving the page of the defaults drops skillIds.
+    config["DEFAULT_MODEL_METADATA"] = {"toolIds": ["server:mcp:arthouse", "theirs"],
+                                        "capabilities": {"builtin_tools": True}}
+    webui.models["arthouse-llm"]["params"]["compact_token_threshold"] = 5000
+    webui.models["arthouse-llm"]["name"] = "My LLM"
+    webui.skills["arthouse"]["is_active"] = False
+    starters = {"default_prompt_suggestions": []}
+    webui.config["/api/config"] = starters
+    chat.set_up("t", SKILLS)
+    config = webui.config[DEFAULTS]
+    assert config["DEFAULT_MODELS"] == "their/model"
+    assert config["DEFAULT_MODEL_PARAMS"] == {"function_calling": "default"}
+    assert defaults(webui) == {"toolIds": ["server:mcp:arthouse", "theirs"],
+                               "skillIds": ["arthouse"], "capabilities": {"builtin_tools": True}}
+    assert webui.models["arthouse-llm"]["params"]["compact_token_threshold"] == 5000
+    assert webui.models["arthouse-llm"]["name"] == "My LLM"
+    assert webui.skills["arthouse"]["is_active"] is False
+    assert webui.config["/api/config"] == starters
+
+
+def test_another_llm_in_the_environment(setup, webui):
+    setup(LLM_BASE_URL=MINE, LLM_ALIAS="one").set_up("t", SKILLS)
+    webui.models["one"]["params"]["temperature"] = 0.3
+    setup(LLM_BASE_URL=MINE, LLM_ALIAS="two").set_up("t", SKILLS)
+    assert webui.config[DEFAULTS]["DEFAULT_MODELS"] == "two"
+    # None at all: the default does not point to one that is gone.
+    setup().set_up("t", SKILLS)
+    assert webui.config[DEFAULTS]["DEFAULT_MODELS"] is None
+    # And back to the first, which is the default again and kept its settings.
+    setup(LLM_BASE_URL=MINE, LLM_ALIAS="one", LLM_CTX="98304").set_up("t", SKILLS)
+    assert webui.config[DEFAULTS]["DEFAULT_MODELS"] == "one"
+    assert webui.models["one"]["params"] == {"temperature": 0.3, "compact_token_threshold": 73728}
 
 
 def test_the_pod_setup_is_the_same_on_a_second_boot(setup, webui):
     chat = setup(LLM_BASE_URL=POD, ARTHOUSE_SHARES_ATTACHMENTS="1")
     chat.set_up("t", SKILLS)
-    first = json.dumps([webui.models, webui.config], sort_keys=True)
+    first = json.dumps([webui.models, webui.skills, webui.config], sort_keys=True)
     chat.set_up("t", SKILLS)
-    assert json.dumps([webui.models, webui.config], sort_keys=True) == first
+    assert json.dumps([webui.models, webui.skills, webui.config], sort_keys=True) == first
     params = webui.config["/api/v1/system_model/config"]["SYSTEM_MODEL_PARAMS"]
     assert params == {"max_tokens": 1200, "custom_params": {"reasoning_budget_tokens": "0"}}
+
+
+def test_the_summary_suits_a_provider_added_beside_the_pods_llm(setup, webui):
+    """A provider may refuse llama-server's own parameter, and the parameters are for all."""
+    chat = setup(LLM_BASE_URL=POD)
+    chat.set_up("t", SKILLS)
+    webui.config["/openai/config"] = connections([POD, MINE], ["none", "sk"])
+    chat.set_up("t", SKILLS)
+    params = webui.config["/api/v1/system_model/config"]["SYSTEM_MODEL_PARAMS"]
+    assert params == {"max_tokens": 4096, "custom_params": {}}
 
 
 def test_a_connection_of_the_user_to_the_pods_address(setup, webui, tmp_path):

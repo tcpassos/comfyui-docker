@@ -144,9 +144,10 @@ Once the chat opens:
 
 1. Admin > Settings > Connections: add the provider (OpenRouter, OpenAI, Anthropic, or a
    llama-server elsewhere) with its key, and test it.
-2. Workspace > Models > `arthouse`: pick that provider's model as the base model.
+2. Pick one of its models in the message box.
 
-Both stay on the volume. The model must see images. Paid providers charge for each
+The provider stays on the volume. This also works beside the pod's own LLM: any LLM in the
+chat's selector can draw. The model must see images and call tools. Paid providers charge for each
 message, about 23,000 tokens of tools and instructions every time.
 
 ## VRAM of the default LLM

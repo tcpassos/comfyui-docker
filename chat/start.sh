@@ -279,7 +279,7 @@ for f in "${old_llms[@]}"; do
 done
 
 if [[ "$LLM_LOCAL" == no ]]; then
-    [[ "$CHAT" == on ]] && say "no LLM on this pod (LLM_URL=none): set up the chat's provider in Open WebUI, Admin > Settings > Connections, then pick its model as the base of the 'arthouse' model (Workspace > Models)"
+    [[ "$CHAT" == on ]] && say "no LLM on this pod (LLM_URL=none): set up the chat's provider in Open WebUI, Admin > Settings > Connections, then pick its model in the chat"
     status llm ready
 else
 # llama-server opens a split model by its first part, wherever it is in the list.

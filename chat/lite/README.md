@@ -11,7 +11,7 @@ browser ── localhost:3000 ── Open WebUI ──MCP, token──> :8080/mc
 ```
 
 The image has no CUDA, no ComfyUI and no LLM. It is the same Open WebUI as on the pod,
-with the same patches and the same "arthouse" model already set up. Chats stay on your
+with the same patches and arthouse already set up. Chats stay on your
 computer and open with the pod off; only drawing needs the pod.
 
 ## Start
@@ -31,16 +31,18 @@ A new pod has a new address: change `ARTHOUSE_MCP_URL` and run `docker compose u
 again. Pictures in older chats are links to the pod they were made on, and open only
 while that pod is on.
 
-With the pod off, the chat still opens. On a first start the "arthouse" model then says
-under its name that arthouse's instructions are missing; they are asked for once a minute
-and arrive by themselves when the pod answers. Afterwards they are read again each time
+With the pod off, the chat still opens. On a first start arthouse's
+instructions are then missing, and its skill in Workspace > Skills says so; they are asked
+for once a minute and arrive by themselves when the pod answers. Afterwards they are read again each time
 the container starts, so restart it after updating the pod.
 
 ## The LLM
 
 Any server with the OpenAI API works, with a model that **sees images** and **calls
-tools**. The choice is only in `.env`, and changing it changes the chat's connection on
-the next start; connections you added in Open WebUI stay.
+tools**. `.env` names the first one, and changing it there changes the chat's connection on
+the next `docker compose up -d`. Add more in the chat itself, in Admin > Settings >
+Connections, and switch between them in any conversation: all of them have arthouse
+([Any LLM in the chat](../README.md#any-llm-in-the-chat)).
 
 | | `LLM_BASE_URL` | Good to know |
 |---|---|---|
@@ -98,7 +100,7 @@ browser sends the file straight to the pod.
 | `LLM_BASE_URL` | none, **required** | Where the LLM answers |
 | `LLM_API_KEY` | none | Its key |
 | `LLM_ALIAS` | `arthouse-llm` | The model's name there |
-| `LLM_CTX` | `98304` | Context of a conversation; older messages are summarised near its end |
+| `LLM_CTX` | `98304` | Context of a conversation with this LLM; older messages are summarised near its end |
 | `WEBUI_ADMIN_PASSWORD`, `WEBUI_ADMIN_EMAIL` | generated, `admin@arthouse.local` | The login. The password sets the admin's on the first start, and the setup signs in with it on every start: after changing it in the chat, change it here too, or changes to this file stop reaching the chat (the log says so) |
 | `CHAT_PORT` | `3000` | The chat's port on this computer |
 | `CIVITAI_TOKEN`, `HF_TOKEN`, `CIVITAI_ACCOUNT_LEVEL` | none, none, `false` | As on the pod |
@@ -122,9 +124,8 @@ pod's release, or a newer one, and the other way round on the way back.
    docker run --rm -v arthouse-chat:/data -v "${PWD}:/in" --entrypoint tar tcpassos/arthouse-chat xzf /in/owui.tgz -C /data
    ```
 4. Set `WEBUI_ADMIN_PASSWORD` to the pod's chat password and start the chat. Its setup
-   points the volume at the pod's arthouse and at your LLM. If you had picked another LLM
-   for the "arthouse" model on the pod, it stays picked: choose yours in Workspace >
-   Models > arthouse. Then delete both copies of
+   points the volume at the pod's arthouse and at your LLM. If you had made another LLM
+   the default on the pod, it stays so: pick yours in the chat. Then delete both copies of
    `owui.tgz`: they hold your account and the chat's secret key.
 
 ## Build

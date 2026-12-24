@@ -74,19 +74,43 @@ provider set up in Open WebUI itself:
 1. Admin > Settings > Connections: add an OpenAI-compatible connection (OpenRouter,
    OpenAI, Anthropic's compatible endpoint, a llama-server or Ollama on another machine)
    with its key, and test it there.
-2. Workspace > Models > `arthouse`: pick that provider's model as its base model. The
-   `arthouse` model carries arthouse's tools and instructions, whatever the provider.
+2. Pick one of its models in the message box. Any of them can draw: see
+   [Any LLM in the chat](#any-llm-in-the-chat).
 
-Open WebUI keeps both in its database on the volume, and the pod keeps the base model
-you picked on every boot. Back to a GGUF on the same volume, the pod adds its own
-connection again beside yours, and the `arthouse` model keeps your pick until you choose
-`arthouse-llm` as its base again (the boot log says which one it uses). The model must
-see images, or it cannot look at the previews. A paid provider charges for every
-message, and each one carries about 23,000 tokens of tools and instructions.
+Open WebUI keeps the connection in its database on the volume. Back to a GGUF on the
+same volume, the pod adds its own connection again beside yours.
 
 Going back to an older image after this: the 0.18.1 image does not rewrite the
 connection, so a volume that used a provider of its own keeps it; switch it back in
 Admin > Settings > Connections.
+
+## Any LLM in the chat
+
+Every LLM in the chat's selector has arthouse: the pod's own and those of the providers
+you add in Admin > Settings > Connections. Switch in the middle of a conversation if you
+like. The setup does it with Open WebUI's own defaults for all models (Admin > Settings >
+Models): the tools of arthouse and of the integrations, native function calling, and
+their instructions as skills (Workspace > Skills).
+
+- **The LLM must see images and call tools.** One that does neither can still chat: turn
+  the tools off for it in its own settings, in the same page.
+- **Cost.** A paid provider charges for every message, and each one carries about 23,000
+  tokens of tools and instructions. For a conversation without images, turn the tools off
+  under the message box's `+`. The instructions, about 9,000 tokens, still go.
+- **Context.** `LLM_CTX` is the pod's LLM's. Conversations with any other are summarised
+  at 80,000 tokens; set "Context Compaction Threshold" in the
+  advanced parameters of a model to change it.
+- **What you change is kept**, with one exception: saving the defaults page drops the
+  default skills, a limit of Open WebUI 0.14. Restart the pod to have them back.
+- **A skill you attach to one model** replaces the default ones there: attach `arthouse`
+  to it too.
+- **After adding a provider beside the pod's LLM**, restart the pod once: the summaries
+  then stop using a parameter of llama-server that a provider may refuse.
+
+A volume from before 0.24 had one "arthouse" model on top of one LLM. The first boot
+removes it: the LLM under it becomes the default and takes its settings, the tools and
+skills you attached to it become defaults, and its conversations go on with the default
+LLM.
 
 ## arthouse for a client outside the pod
 
@@ -155,9 +179,8 @@ Tool servers and skills you add yourself in Open WebUI (External Tools, Workspac
 Skills) are kept across restarts, and so are starter prompts you edit.
 
 Open WebUI's own tools for the LLM (notes, calendar, automations, knowledge: about 30)
-are switched off for the chat's model. They cost a local LLM thousands of tokens on
-every message. To have them back, turn on "Builtin Tools" in the model's settings; the
-choice is kept.
+are switched off. They cost a local LLM thousands of tokens on every message. To have
+them back, turn on "Builtin Tools" in a model's settings; the choice is kept.
 
 ## Progress of a render
 
@@ -186,6 +209,7 @@ lists the ones it has (`off`, `low`, `high`, `xhigh` for Qwen4).
 
 ## Long conversations
 
+This is about the pod's own LLM; for others see [Any LLM in the chat](#any-llm-in-the-chat).
 Open WebUI's context compaction is switched on: once a conversation comes within 24k
 tokens of the end of the LLM's context (`LLM_CTX`), or fills 65% of it when that comes
 later (a small context), the older messages are replaced by a summary written by the same
