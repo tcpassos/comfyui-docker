@@ -243,6 +243,20 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(conf["comfy_models_folder"], {"base_path": str(link), "ipadapter": "ipadapter"})
         self.assertNotIn("is_default", conf["comfy_models_folder"])
 
+    def test_models_that_are_folders_stay_in_the_store(self):
+        whole = self.store / "tts" / "VoxCPM" / "VoxCPM2"
+        whole.mkdir(parents=True)
+        (whole / "model.safetensors").write_bytes(b"x")
+        out = Path(self.tmp.name) / "x.yaml"
+        self.c.yaml(out)
+        self.assertEqual(out.read_text().count('"tts": "tts"'), 1)   # the models folder's
+        self.assertFalse((self.root / "tts").exists())
+        self.c.step()
+        download = Path(self.tmp.name) / "download"
+        download.write_bytes(b"x")
+        self.c.adopt(download, "tts/VoxCPM/VoxCPM2/model.safetensors")
+        self.assertFalse(download.exists() or (self.root / "tts").exists())
+
     def test_unreadable_or_empty_store_keeps_copies(self):
         self.put("loras/a.safetensors", 100)
         self.c.step()

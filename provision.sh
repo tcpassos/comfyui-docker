@@ -395,7 +395,17 @@ log "Provisioning from $CONFIG → $TARGET"
 rm -rf "$TARGET/.provision-tmp" "$SCRATCH/.provision-tmp" "$SCRATCH/downloads"
 _models_elsewhere && rm -rf "$(realpath -m "$MODELS_DIR")/.provision-tmp"
 
-# Custom nodes — accepts a string "url" OR an object {url, ref, subdir}
+# Custom nodes — accepts a string "url" OR an object {url, ref, subdir, requirements}.
+# `requirements: false` is for a node that runs with what ComfyUI has, whose own list would
+# change versions the others need. The marker file keeps it out of the install below, at
+# this start and the next ones; arthouse leaves the same file when the chat installs such a
+# node.
+NO_REQUIREMENTS=".no-requirements"
+mark_requirements() {  # mark_requirements <url> <true to leave them out>
+    local dir="${1##*/}"; dir="${TARGET}/custom_nodes/${dir%.git}"
+    [[ -d "$dir" ]] || return 0
+    if [[ "$2" == "true" ]]; then : > "$dir/$NO_REQUIREMENTS"; else rm -f "$dir/$NO_REQUIREMENTS"; fi
+}
 NUM_NODES=$(jq -r '.nodes | length // 0' "$CONFIG")
 log "Configuring ${NUM_NODES} custom node(s)..."
 for ((i=0; i<NUM_NODES; i++)); do
@@ -403,11 +413,13 @@ for ((i=0; i<NUM_NODES; i++)); do
     if [[ "$type" == "string" ]]; then
         url=$(jq -r ".nodes[$i]" "$CONFIG")
         clone_node "$url"
+        mark_requirements "$url" false
     else
         url=$(jq -r ".nodes[$i].url"       "$CONFIG")
         ref=$(jq -r ".nodes[$i].ref // empty" "$CONFIG")
         subdir=$(jq -r ".nodes[$i].subdir // empty" "$CONFIG")
         clone_node "$url" "$ref" "$subdir"
+        mark_requirements "$url" "$(jq -r ".nodes[$i].requirements == false" "$CONFIG")"
     fi
 done
 
@@ -417,6 +429,9 @@ REQ_ARGS=()
 REQ_COUNT=0
 for req in "${TARGET}/custom_nodes/"*/requirements.txt; do
     [[ -f "$req" ]] || continue
+    if [[ -e "${req%/*}/$NO_REQUIREMENTS" ]]; then
+        ok "Requirements left out: $(basename "${req%/*}")"; continue
+    fi
     REQ_ARGS+=(-r "$req")
     REQ_COUNT=$((REQ_COUNT + 1))
 done

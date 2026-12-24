@@ -60,6 +60,11 @@ KNOWN = ("checkpoints", "loras", "vae", "text_encoders", "clip", "diffusion_mode
          "model_patches", "audio_encoders", "background_removal", "frame_interpolation",
          "geometry_estimation", "optical_flow", "detection")
 
+# Folders whose models are folders of files, which a custom node reads from the first path
+# only and downloads by itself when a file is not there: a copy with some of them would
+# send it for another. They stay out of the copy, and load from the store.
+APART = ("tts",)
+
 
 def say(msg):
     print(f"[model-cache] {msg}", flush=True)
@@ -125,12 +130,13 @@ class Cache:
     def walk(top: Path, strict=False) -> dict:
         """rel path -> stat, for the files under the subfolders of top (files at the
         top itself, such as the chat's LLM, are not ComfyUI's and are left alone).
-        Hidden names (parts being written, this cache's own files) are skipped.
+        Hidden names (parts being written, this cache's own files) and APART are skipped.
         strict: a folder that cannot be listed raises StoreUnreadable, because a
         partial listing would read as files gone from the store."""
         out = {}
         try:
-            subs = [e for e in os.scandir(top) if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")]
+            subs = [e for e in os.scandir(top) if e.is_dir(follow_symlinks=False)
+                    and not e.name.startswith(".") and e.name not in APART]
         except OSError as e:
             if strict:
                 raise StoreUnreadable(str(e)) from e
@@ -203,7 +209,7 @@ class Cache:
                  "comfy_model_cache:",
                  f"  base_path: {json.dumps(str(self.root))}",
                  "  is_default: true"]
-        for n in sorted(set(KNOWN) | stored):
+        for n in sorted((set(KNOWN) | stored) - set(APART)):
             (self.root / n).mkdir(exist_ok=True)
             lines.append(f"  {json.dumps(n)}: {json.dumps(n)}")
         # A folder ComfyUI does not know by itself (one a custom node adds, such as
@@ -220,7 +226,7 @@ class Cache:
     # ----- adopt: keep a download instead of deleting it ---------------------------
     def adopt(self, src: Path, rel: str):
         rel = os.path.normpath(rel)
-        if rel.startswith("..") or os.path.isabs(rel) or "/" not in rel:
+        if rel.startswith("..") or os.path.isabs(rel) or "/" not in rel or rel.split("/")[0] in APART:
             src.unlink(missing_ok=True)
             return
         size = src.stat().st_size
