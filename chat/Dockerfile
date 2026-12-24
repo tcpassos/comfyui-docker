@@ -18,7 +18,9 @@
 #  CHAT=off leave parts out (see start.sh).
 # =============================================================================
 
-ARG BASE_IMAGE=tcpassos/comfyui-cloud:latest
+# A fixed version, never a moving tag; 0.25.0 is the first with what this image asks of
+# the base (COMFY_SAGE_ATTENTION below, COMFYUI_LOGIN_PASSWORD in start.sh).
+ARG BASE_IMAGE=tcpassos/comfyui-cloud:0.25.0
 ARG BUILD_IMAGE=pytorch/pytorch:2.12.0-cuda13.0-cudnn9-devel
 
 # ----- llama-server, built against the same CUDA and OS as the base ----------
@@ -96,24 +98,13 @@ RUN chmod +x /usr/local/bin/arthouse-fetch-model /usr/local/bin/arthouse-provisi
               /usr/local/bin/arthouse-stack-start /usr/local/bin/arthouse-install-apps \
               /usr/local/bin/arthouse-run-open-webui
 
-# SageAttention speeds up the video models. The base entrypoint installs it on boot
-# (INSTALL_SAGE) and then starts ComfyUI. ComfyUI exits at start when told to use it
-# and the package is not there, so the flag is added at that point, only when the
-# import ComfyUI itself makes works. The build fails if the base entrypoint no longer
-# has the line this goes in front of, or if the base is too old to bring comfy-config,
-# which start.sh reads the chat's settings with.
-COPY sage-flag.sh /opt/arthouse-stack/sage-flag.sh
-RUN test -f /usr/local/lib/comfy-config.sh \
-    && grep -Eq '^ *(env .* )?python3 main\.py \\$' /usr/local/bin/comfy-entrypoint \
-    && sed -Ei '/^ *(env .* )?python3 main\.py \\$/i source /opt/arthouse-stack/sage-flag.sh' \
-        /usr/local/bin/comfy-entrypoint \
-    && bash -n /usr/local/bin/comfy-entrypoint
-
 # The LLM comes from the environment, else from the config's "chat" block, else from the
 # default of presets/ (llm-config.sh). The image names no image model: what ComfyUI
-# installs comes from the config, as in the base image.
+# installs comes from the config, as in the base image. COMFY_SAGE_ATTENTION has ComfyUI
+# use SageAttention, which speeds up the video models.
 ENV STACK_PORT=8080 \
     INSTALL_SAGE=true \
+    COMFY_SAGE_ATTENTION=auto \
     ARTHOUSE_REPO=https://github.com/tcpassos/arthouse \
     ARTHOUSE_REF=v0.24.0 \
     DANBOORU_REPO=https://github.com/tcpassos/mcp-danbooru \

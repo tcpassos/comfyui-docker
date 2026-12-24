@@ -274,8 +274,18 @@ and being restarted.
 ## Build
 
 ```bash
-docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.24.0 chat
+docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:<version> chat
+```
+
+It is built on a fixed version of the base image, the default of `BASE_IMAGE` in the
+Dockerfile, and uses only what the base promises to
+[images built on top of it](../README.md#building-an-image-on-top-of-this-one). A new base
+is published first, then its version goes in that line. To try a base that is not
+published yet:
+
+```bash
+docker build -t comfyui-cloud:dev .                        # from the repo root
+docker build -f chat/Dockerfile --build-arg BASE_IMAGE=comfyui-cloud:dev -t comfyui-cloud-chat:dev chat
 ```
 
 Run it outside Runpod with a config:
@@ -289,8 +299,8 @@ docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
 
 Build args: `LLAMA_CPP_REF` (default `v1.2.0`), `CUDA_ARCHS` (default
 `80;86;89;90;120`), `BUILD_JOBS` (default 4), `OPEN_WEBUI_VERSION` (default `0.14.0`),
-`BASE_IMAGE`. Each version is built on the base image tagged `latest` at the time; its
-CUDA is the base's.
+`BASE_IMAGE` (its CUDA is the one the image uses). Up to 0.24.0 each version was built on
+the base image tagged `latest` at the time.
 
 A newer Open WebUI changes its database the first time it starts on a volume, and the
 older version cannot open it afterwards. Going from 0.13.5 to 0.14.0 kept the accounts,
@@ -326,8 +336,8 @@ shows that it is not ready.
 
 ComfyUI's port asks for a token, as in the base image ([Access](../README.md#access-the-comfyui-token)).
 **One password for the pod**: when the template sets `WEBUI_ADMIN_PASSWORD` (any
-characters, any length) and neither `COMFYUI_TOKEN` nor `OPEN_BUTTON_TOKEN`, ComfyUI's sign-in page
-takes the chat's password. The chat's admin can already run code on the pod (Open
+characters, up to 3,000 bytes) and neither `COMFYUI_TOKEN` nor `OPEN_BUTTON_TOKEN`, ComfyUI's
+sign-in page takes the chat's password. `COMFYUI_LOGIN_PASSWORD` gives that page another one. The chat's admin can already run code on the pod (Open
 WebUI's Functions and Tools), so this gives nobody more than the chat's password already
 does. It is the `WEBUI_ADMIN_PASSWORD` of the template on this boot: Open WebUI only takes
 it on a volume's first boot, so after changing the password inside the chat, or the

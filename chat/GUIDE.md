@@ -185,8 +185,8 @@ the same chat in a light image, with an LLM you choose. The pod then needs
 
 ## ComfyUI's password
 
-ComfyUI asks for a password. When you set `WEBUI_ADMIN_PASSWORD` (any characters, any
-length), it is **the same as the chat's**. Type it once on ComfyUI's page and the browser
+ComfyUI asks for a password. When you set `WEBUI_ADMIN_PASSWORD` (any characters, up to
+3,000 bytes), it is **the same as the chat's**. Type it once on ComfyUI's page and the browser
 remembers it. With `COMFYUI_TOKEN` set, that token is the password instead. The pod also
 prints a ready-made link in the Logs when it generated its token: `ComfyUI: open
 https://…/?token=…`. Scripts send the header `Authorization: Bearer <token>` with the

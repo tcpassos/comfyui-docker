@@ -86,53 +86,46 @@ if [[ "$CHAT" == off && -z "$ARTHOUSE_PUBLIC_TOKEN" ]]; then
     exit 1
 fi
 
-# ComfyUI's token is for the comfyui-cloud entrypoint (its nginx) only: kept aside here
-# and handed back to it at the end, so the chat's services never get it. arthouse
-# reaches ComfyUI inside the pod, on 127.0.0.1:8189, without it.
-COMFY_TOKEN_ENV=()
+# What opens ComfyUI's port is for the comfyui-cloud entrypoint (its nginx) only: kept
+# aside here and handed back to it at the end, so the chat's services never get it.
+# arthouse reaches ComfyUI inside the pod, on 127.0.0.1:8189, without it.
+COMFY_ACCESS_ENV=()
 for var in COMFYUI_TOKEN OPEN_BUTTON_TOKEN; do
-    [[ -n "${!var:-}" ]] && COMFY_TOKEN_ENV+=("$var=${!var}")
+    [[ -n "${!var:-}" ]] && COMFY_ACCESS_ENV+=("$var=${!var}")
     unset "$var"
 done
-unset COMFYUI_CHAT_TOKEN COMFYUI_CHAT_PASSWORD_NOTE   # only ever set below, from the chat's password
+login_password="${COMFYUI_LOGIN_PASSWORD:-}" login_hint="${COMFYUI_LOGIN_HINT:-}"
+unset COMFYUI_LOGIN_PASSWORD COMFYUI_LOGIN_HINT
 # Without the chat there is no chat password to share: ComfyUI keeps a token of its own,
 # and its sign-in page says why.
 [[ "$CHAT" == off ]] && unset WEBUI_ADMIN_PASSWORD
-# One password for the pod: the chat's admin can already run code on the pod (Open
-# WebUI's Functions and Tools), so ComfyUI's port takes the same password when the
-# template sets no token of its own (COMFYUI_TOKEN and OPEN_BUTTON_TOKEN come first, in
-# the entrypoint). It goes to nginx as base64url of its UTF-8 (trimmed, NFC, without
-# "="), so any character and any length work there; ComfyUI's sign-in page encodes what
-# is typed the same way. Only the sign-in page takes it, slowed down for every try (the
-# cookie and the header use the pod's own token). When the password is not used, the
-# sign-in page says why (COMFYUI_CHAT_PASSWORD_NOTE), so nobody is left looking for a token.
-chat_password="${WEBUI_ADMIN_PASSWORD:-}"
-if [[ "$chat_password" == *"{{"* ]]; then
+if [[ "${WEBUI_ADMIN_PASSWORD:-}" == *"{{"* ]]; then
     # Never the chat's password as it is: anyone could guess that text.
     say "WEBUI_ADMIN_PASSWORD names a Runpod secret that was not found. Create the secret"
     say "under Runpod > Secrets, or fix the name, and start the pod again."
     exit 1
-elif [[ -n "${chat_password//[[:space:]]/}" ]]; then
-    chat_token=$(python3 -c 'import base64, os, unicodedata
-p = unicodedata.normalize("NFC", os.environ["WEBUI_ADMIN_PASSWORD"].strip())
-print(base64.urlsafe_b64encode(p.encode()).decode().rstrip("="))')
-    if [[ -n "$chat_token" ]]; then
-        COMFY_TOKEN_ENV+=("COMFYUI_CHAT_TOKEN=$chat_token")
-        # 12 UTF-8 bytes are 16 characters of base64url.
-        if (( ${#chat_token} < 16 )); then
-            say "WEBUI_ADMIN_PASSWORD is short (under 12 bytes): it opens the chat and"
-            say "ComfyUI, whose sign-in page allows 10 tries a minute. A longer one is safer."
-        fi
-    else
-        COMFY_TOKEN_ENV+=("COMFYUI_CHAT_PASSWORD_NOTE=unreadable")
-    fi
-    unset chat_token
-elif [[ "$CHAT" == off ]]; then
-    COMFY_TOKEN_ENV+=("COMFYUI_CHAT_PASSWORD_NOTE=chat-off")
-else
-    COMFY_TOKEN_ENV+=("COMFYUI_CHAT_PASSWORD_NOTE=missing")
 fi
-unset chat_password
+# One password for the pod: the chat's admin can already run code on the pod (Open
+# WebUI's Functions and Tools), so ComfyUI's sign-in page takes the same password, unless
+# the template gives that page one of its own (COMFYUI_LOGIN_PASSWORD) or sets the token
+# (COMFYUI_TOKEN and OPEN_BUTTON_TOKEN come first, in the base). When there is no password
+# to share, the page says why, so nobody is left looking for a token.
+if [[ -z "${login_password//[[:space:]]/}" ]]; then
+    log_link="open the link in the pod's Logs (the line 'ComfyUI: open …?token=…')"
+    login_password="${WEBUI_ADMIN_PASSWORD:-}"
+    if [[ -n "${login_password//[[:space:]]/}" ]]; then
+        say "WEBUI_ADMIN_PASSWORD goes to ComfyUI's sign-in page too, as COMFYUI_LOGIN_PASSWORD"
+        why="Type the chat's password (WEBUI_ADMIN_PASSWORD in the pod's settings)"
+    elif [[ "$CHAT" == off ]]; then
+        why="This pod runs without the chat (CHAT=off), so the chat's password does not open ComfyUI: $log_link, type the token from it, or set COMFYUI_TOKEN"
+    else
+        why="The template sets no WEBUI_ADMIN_PASSWORD, so ComfyUI has a token of its own: $log_link, or type the token from it. Set WEBUI_ADMIN_PASSWORD to use the chat's password here"
+    fi
+    login_hint="${login_hint:-$why}"
+    unset log_link why
+fi
+COMFY_ACCESS_ENV+=("COMFYUI_LOGIN_PASSWORD=$login_password" "COMFYUI_LOGIN_HINT=$login_hint")
+unset login_password login_hint
 
 # ----- The waiting page ---------------------------------------------------------
 # Until the chat is ready the public port shows waiting.html, which reads what is
@@ -500,5 +493,5 @@ fi
 # do not need them, so they are not passed on.
 exec env -u WEBUI_ADMIN_EMAIL -u WEBUI_ADMIN_PASSWORD -u WEBUI_SECRET_KEY \
     -u ARTHOUSE_HTTP_TOKEN -u ARTHOUSE_SIGNING_KEY -u DANBOORU_HTTP_TOKEN \
-    "${COMFY_TOKEN_ENV[@]}" \
+    "${COMFY_ACCESS_ENV[@]}" \
     /usr/local/bin/comfy-entrypoint "$@"

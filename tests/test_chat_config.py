@@ -132,18 +132,48 @@ class ConfigTest(unittest.TestCase):
 
 
 class PasswordTest(unittest.TestCase):
-    """start.sh up to the chat's password, with everything before it stubbed."""
+    """What start.sh hands the base for ComfyUI's port, with everything before it stubbed."""
+
+    def access(self, chat="on", **env):
+        text = (ROOT / "chat" / "start.sh").read_text(encoding="utf-8")
+        part = text[text.index("COMFY_ACCESS_ENV=()"):text.index("# ----- The waiting page")]
+        names = ("COMFYUI_TOKEN", "OPEN_BUTTON_TOKEN", "COMFYUI_LOGIN_PASSWORD", "COMFYUI_LOGIN_HINT",
+                 "WEBUI_ADMIN_PASSWORD")
+        clean = {k: v for k, v in os.environ.items() if k not in names}
+        done = subprocess.run(
+            ["bash", "-c", f'set -u; say() {{ echo "$*" >&2; }}; CHAT={chat}\n' + part +
+             '\nprintf "%s\\0" "${COMFY_ACCESS_ENV[@]}"; printf "left:"; env | cut -d= -f1 | tr "\\n" " "'],
+            env={**clean, **env}, capture_output=True, text=True, encoding="utf-8")
+        self.said = done.stderr
+        if done.returncode:
+            return None
+        given, left = done.stdout.split("left:")
+        self.assertFalse(set(left.split()) & set(names[:4]), left)
+        return dict(item.split("=", 1) for item in given.split("\0") if item)
 
     def test_a_secret_that_was_not_found_stops_the_start(self):
-        text = (ROOT / "chat" / "start.sh").read_text()
-        part = text[text.index('chat_password="${WEBUI_ADMIN_PASSWORD:-}"'):text.index("unset chat_password")]
-        run = lambda password: subprocess.run(
-            ["bash", "-c", 'say() { echo "$*"; }; CHAT=on; COMFY_TOKEN_ENV=()\n' + part + "\necho started"],
-            env={**os.environ, "WEBUI_ADMIN_PASSWORD": password}, capture_output=True, text=True)
-        missing = run("{{ RUNPOD_SECRET_chat }}")
-        self.assertEqual(missing.returncode, 1)
-        self.assertNotIn("started", missing.stdout)
-        self.assertIn("started", run("a good password").stdout)
+        self.assertIsNone(self.access(WEBUI_ADMIN_PASSWORD="{{ RUNPOD_SECRET_chat }}"))
+        self.assertIn("was not found", self.said)
+
+    def test_the_chat_password_opens_comfyui(self):
+        given = self.access(WEBUI_ADMIN_PASSWORD="a good password")
+        self.assertEqual(given["COMFYUI_LOGIN_PASSWORD"], "a good password")
+        self.assertEqual(given["COMFYUI_LOGIN_HINT"],
+                         "Type the chat's password (WEBUI_ADMIN_PASSWORD in the pod's settings)")
+
+    def test_without_a_password_to_share_the_page_says_why(self):
+        given = self.access()
+        self.assertEqual(given["COMFYUI_LOGIN_PASSWORD"], "")
+        self.assertIn("sets no WEBUI_ADMIN_PASSWORD", given["COMFYUI_LOGIN_HINT"])
+        given = self.access(chat="off", WEBUI_ADMIN_PASSWORD="a good password")
+        self.assertEqual(given["COMFYUI_LOGIN_PASSWORD"], "")
+        self.assertIn("CHAT=off", given["COMFYUI_LOGIN_HINT"])
+
+    def test_a_password_of_comfyuis_own_wins(self):
+        given = self.access(WEBUI_ADMIN_PASSWORD="a good password", COMFYUI_LOGIN_PASSWORD="another",
+                            COMFYUI_TOKEN="t" * 24)
+        self.assertEqual(given, {"COMFYUI_TOKEN": "t" * 24, "COMFYUI_LOGIN_PASSWORD": "another",
+                                 "COMFYUI_LOGIN_HINT": ""})
 
 
 if __name__ == "__main__":

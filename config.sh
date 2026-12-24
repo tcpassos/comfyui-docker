@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # =============================================================================
 #  comfy-config — which config.json this start uses, left at $WORKSPACE/config.json.
-#  Sourced, not run: by chat/start.sh, which reads the chat's settings from it, and by
-#  entrypoint.sh. The first of them settles it for this start. Source comfy-storage
+#  Sourced, not run: by entrypoint.sh, or before it by an image built on this one that
+#  reads settings of its own there. The first of them settles it for this start. Source comfy-storage
 #  before it (WORKSPACE). Returns 1 when there is no config.
 #
 #  In this order:
