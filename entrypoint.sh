@@ -110,7 +110,13 @@ check_disk() {
     fi
     ok "${label}: ${avail_gb} GB free at $path"
 }
-check_disk "/"           "Container Disk" 15
+# COMFY_MIN_CONTAINER_DISK_GB: for a config that installs little, on a small disk.
+COMFY_MIN_CONTAINER_DISK_GB="${COMFY_MIN_CONTAINER_DISK_GB:-15}"
+if ! [[ "$COMFY_MIN_CONTAINER_DISK_GB" =~ ^(0|[1-9][0-9]{0,4})$ ]]; then
+    err "COMFY_MIN_CONTAINER_DISK_GB must be a whole number of GB, not '${COMFY_MIN_CONTAINER_DISK_GB}'"
+    exit 1
+fi
+check_disk "/"           "Container Disk" "$COMFY_MIN_CONTAINER_DISK_GB"
 check_disk "$WORKSPACE"  "Volume"         5
 if [[ -n "$COMFY_MODELS_OBJECT_STORE" ]]; then
     # An object store grows as needed: nothing to check there. Each model file is
@@ -133,6 +139,15 @@ if [[ "$COMFY_STORAGE_NOTE" == ephemeral-data ]]; then
 fi
 
 # ----- Pre-flight: GPU / driver compatibility --------------------------------
+# With --cpu among the container's arguments ComfyUI uses no GPU: nothing to check, and
+# no SageAttention to install.
+runs_on_cpu() {
+    local arg
+    for arg in "$@"; do
+        [[ "$arg" == --cpu ]] && return 0
+    done
+    return 1
+}
 # Catches the most expensive failure mode: pod with NVIDIA driver too old for
 # the image's CUDA runtime. Without this, the user discovers the mismatch only
 # after ~40 min of model downloads, when ComfyUI fails to import torch.cuda.
@@ -166,7 +181,10 @@ preflight_gpu() {
     fi
     ok "CUDA init OK"
 }
-if ! preflight_gpu; then
+if runs_on_cpu "$@"; then
+    ok "Running on the CPU (--cpu): no GPU needed"
+    INSTALL_SAGE=false
+elif ! preflight_gpu; then
     err "Aborting before downloading models — refusing to burn pod time on a broken host."
     exit 1
 fi

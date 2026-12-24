@@ -129,5 +129,40 @@ class AttentionTest(unittest.TestCase):
         self.assertEqual(self.choose("auto", "--use-pytorch-cross-attention"), "")
 
 
+class HardwareTest(unittest.TestCase):
+    """What the boot asks of the machine."""
+
+    def run_part(self, start, end, *args, **env):
+        text = (ROOT / "entrypoint.sh").read_text(encoding="utf-8")
+        part = text[text.index(start):text.index(end)]
+        return subprocess.run(
+            ["bash", "-c", "set -u; err() { echo \"$*\" >&2; }; ok() { echo \"$*\"; }; warn() { :; }\n"
+             # A machine with 10 GB free and no GPU.
+             "df() { printf 'head\\nx x x 10485760 x x\\n'; }; nvidia-smi() { return 1; }; command() { return 1; }\n"
+             f"{part}\necho \"sage=${{INSTALL_SAGE:-}}\"", "bash", *args],
+            capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "WORKSPACE": "/", **env})
+
+    def gpu(self, *args):
+        return self.run_part("runs_on_cpu() {", "# ----- Volume structure", *args)
+
+    def disk(self, **env):
+        return self.run_part("check_disk() {", "if [[ -n \"$COMFY_MODELS_OBJECT_STORE\" ]]", **env)
+
+    def test_only_cpu_goes_without_a_gpu(self):
+        self.assertEqual(self.gpu().returncode, 1)
+        self.assertEqual(self.gpu("--cpu-vae").returncode, 1)
+        done = self.gpu("--lowvram", "--cpu")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("sage=false", done.stdout)
+
+    def test_the_container_disk_it_asks_for(self):
+        self.assertEqual(self.disk().returncode, 1)
+        self.assertEqual(self.disk(COMFY_MIN_CONTAINER_DISK_GB="8").returncode, 0)
+        for bad in ("8GB", "-1", "08"):
+            done = self.disk(COMFY_MIN_CONTAINER_DISK_GB=bad)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("whole number", done.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

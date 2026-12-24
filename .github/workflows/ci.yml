@@ -1,0 +1,46 @@
+name: ci
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover tests
+
+  # Builds the image and starts its ComfyUI on the CPU with arthouse's nodes. Nothing is
+  # published from here.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The arthouse the image has to work with: a commit, moved by hand.
+      ARTHOUSE_REF: a0355c1a21ffb08e077cf5ffe8eead361f54c939
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: tcpassos/arthouse
+          ref: ${{ env.ARTHOUSE_REF }}
+          path: arthouse
+      - uses: astral-sh/setup-uv@v7
+      - name: Disk
+        run: df -h /
+      - name: Build
+        run: docker build -t comfyui-cloud:ci .
+      - name: Check
+        run: tests/check-image.sh comfyui-cloud:ci arthouse
+      - name: Disk left
+        if: always()
+        run: df -h / && docker system df
