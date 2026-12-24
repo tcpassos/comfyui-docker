@@ -20,7 +20,7 @@ All maintained tags (`latest`, `cu130`, `bake-v1`) are built from the same Docke
 
 The Sage compatibility matrix lives at [tcpassos/sage-wheels-linux](https://github.com/tcpassos/sage-wheels-linux#supported-matrix).
 
-A second image, `tcpassos/comfyui-cloud-chat`, is this one plus a chat that draws on the same ComfyUI (Open WebUI and a local LLM). It is built from [`chat/`](chat/README.md) and does not change anything described here. A third, `tcpassos/arthouse-chat`, is only that chat, for your own computer, with ComfyUI on a pod: see [`chat/lite/`](chat/lite/README.md).
+A second image, `tcpassos/comfyui-cloud-chat`, is this one plus a chat that draws on the same ComfyUI (Open WebUI and a local LLM). It is built in [arthouse-chat](https://github.com/tcpassos/arthouse-chat) and does not change anything described here. A third, `tcpassos/arthouse-chat`, is only that chat, for your own computer, with ComfyUI on a pod: see [its page](https://github.com/tcpassos/arthouse-chat/tree/main/lite).
 
 ## Layout
 
@@ -289,7 +289,7 @@ Identical to RunPod: nodes and models are on the instance disk; entrypoint skips
 ComfyUI runs code for whoever reaches it (custom nodes, ComfyUI-Manager), so the public port asks for a token. nginx on `8188` checks it and does not pass it on (header, cookie or `?token=`); ComfyUI itself only listens on `127.0.0.1:8189` inside the pod. ComfyUI still runs as root on the same machine, so anything that runs inside it (a custom node) can read the token's file.
 
 - **Where the token comes from**: `COMFYUI_TOKEN` (a RunPod secret, `{{ RUNPOD_SECRET_<name> }}`, so you know it ahead), else `OPEN_BUTTON_TOKEN` (Vast.ai, when it is 20+ characters of `A-Z a-z 0-9 _ -`), else one generated on the first boot and kept in `/workspace/.comfyui-token`. To get a new one, delete that file and restart the pod.
-- **In a browser**: open ComfyUI's address and type the token in the sign-in page; it says what to type for this pod: the token, or `COMFYUI_LOGIN_PASSWORD` when the template sets it and no token (in the chat image, the chat's password: see the [chat README](chat/README.md#comfyuis-token)). Only the sign-in page takes the password; the link and the header take the token. Or open `https://<pod-id>-8188.proxy.runpod.net/?token=<token>` once. When the pod generated the token, it prints this link in its log (RunPod: **Connect → Logs**) on every boot, only there and never in `/workspace/comfyforge-boot.log`; a token you set yourself is not printed, and the log says where to type it instead. Either way the pod sets a cookie and the token never stays in the address bar; the browser remembers it for a year.
+- **In a browser**: open ComfyUI's address and type the token in the sign-in page; it says what to type for this pod: the token, or `COMFYUI_LOGIN_PASSWORD` when the template sets it and no token (in the chat image, the chat's password: see the [chat README](https://github.com/tcpassos/arthouse-chat#comfyuis-token)). Only the sign-in page takes the password; the link and the header take the token. Or open `https://<pod-id>-8188.proxy.runpod.net/?token=<token>` once. When the pod generated the token, it prints this link in its log (RunPod: **Connect → Logs**) on every boot, only there and never in `/workspace/comfyforge-boot.log`; a token you set yourself is not printed, and the log says where to type it instead. Either way the pod sets a cookie and the token never stays in the address bar; the browser remembers it for a year.
 - **From a script or arthouse**: send `Authorization: Bearer <token>`. For arthouse, set `ARTHOUSE_COMFYUI_AUTH="Bearer <token>"`.
 - **Without a token**: the sign-in page (HTTP 401). `/healthz` answers without it, for health checks.
 - **The sign-in page is slowed down**: about 10 tries a minute for the whole pod, right or wrong (behind RunPod's proxy every visitor has the same address), then HTTP 429 for a while; otherwise a guess past the limit would still tell right from wrong. It only holds back signing in: a browser already signed in, the link with `?token=` and the header are never held back. What it sets is a cookie with the token, never the password.
@@ -325,7 +325,7 @@ SSH into the pod and edit `/workspace/config.json`. Schema:
   - `category` → fallback, equivalent to `path: "models/<category>"`.
   - `filename` optional (derived from the URL if missing).
 - `workflows[]` — Each item: `url` + optional `filename`. Downloaded to `/workspace/user/default/workflows/`.
-- Any other key is ignored here, and free for an image built on this one: the [chat image](chat/README.md#which-llm-runs) reads `chat` (the chat's LLM, or no chat at all).
+- Any other key is ignored here, and free for an image built on this one: the [chat image](https://github.com/tcpassos/arthouse-chat#which-llm-runs) reads `chat` (the chat's LLM, or no chat at all).
 
 > Invalid JSON is detected on boot (`jq empty`) and aborts with a clear message.
 
@@ -337,7 +337,7 @@ After editing, restart the pod (Stop + Start). The entrypoint will sync:
 
 ## Building an image on top of this one
 
-An image can add its own services to this one, as the [chat image](chat/README.md) does. Start it `FROM` a fixed version (`tcpassos/comfyui-cloud:<version>`): what follows holds from 0.25.0 on, only changes between versions, and the release notes say so.
+An image can add its own services to this one, as the [chat image](https://github.com/tcpassos/arthouse-chat) does. Start it `FROM` a fixed version (`tcpassos/comfyui-cloud:<version>`): what follows holds from 0.25.0 on, only changes between versions, and the release notes say so.
 
 - **Start**: an `ENTRYPOINT` of yours starts its services and ends with `exec /usr/local/bin/comfy-entrypoint "$@"`, which prepares and runs ComfyUI in the foreground. The arguments go to ComfyUI.
 - **Before that**, a bash script can source these two, in this order. Each settles its part once per start; the entrypoint then finds it done.
