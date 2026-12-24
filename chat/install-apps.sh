@@ -61,7 +61,7 @@ install_arthouse() {
 install_danbooru() {
     local dir="$APPS/mcp-danbooru"
     local repo="${DANBOORU_REPO:-https://github.com/tcpassos/mcp-danbooru}"
-    local ref="${DANBOORU_REF:-v0.2.0}" sha
+    local ref="${DANBOORU_REF:-v0.3.0}" sha
     sha="$(resolve "$repo" "$ref")"
     if [[ -z "$sha" ]]; then
         [[ -n "$(installed "$dir")" ]] && { say "danbooru: offline, keeping $(installed "$dir")"; return; }

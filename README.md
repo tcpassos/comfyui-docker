@@ -338,7 +338,7 @@ Host each config in a public Gist (or raw GitHub) and create one template per wo
 | `comfyui-flux` | `https://gist.githubusercontent.com/USER/HASH/raw/flux.json` |
 | `comfyui-sdxl` | `https://gist.githubusercontent.com/USER/HASH/raw/sdxl.json` |
 
-On the first boot of each pod, if `/workspace/config.json` doesn't exist yet, the entrypoint fetches it from `CONFIG_URL`. Updated a config in the Gist? **Stop + Start the pod** and the entrypoint will pick up new nodes / models and sync.
+On every start the entrypoint downloads `CONFIG_URL` and replaces `/workspace/config.json` with it; when the download fails, the copy on the volume is used. Updated a config in the Gist? **Stop + Start the pod** and the entrypoint will pick up new nodes / models and sync.
 
 ## Add a new custom node without restarting the pod
 

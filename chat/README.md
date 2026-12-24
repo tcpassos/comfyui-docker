@@ -275,7 +275,7 @@ and being restarted.
 
 ```bash
 docker build -t tcpassos/comfyui-cloud:latest .            # base, from the repo root
-docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.23.0 chat
+docker build -f chat/Dockerfile -t tcpassos/comfyui-cloud-chat:0.24.0 chat
 ```
 
 Run it outside Runpod with a config:
@@ -284,7 +284,7 @@ Run it outside Runpod with a config:
 docker run --gpus all -p 8080:8080 -p 8188:8188 -v comfyui:/workspace \
     -e CONFIG_URL=https://raw.githubusercontent.com/tcpassos/arthouse/main/models/anima/comfyforge.json \
     -e WEBUI_ADMIN_PASSWORD=<your password> \
-    tcpassos/comfyui-cloud-chat:0.23.0
+    tcpassos/comfyui-cloud-chat:0.24.0
 ```
 
 Build args: `LLAMA_CPP_REF` (default `v1.2.0`), `CUDA_ARCHS` (default
@@ -316,7 +316,7 @@ First boot downloads the LLM (~30 GB with the default preset, ~3 min with parall
 what the config lists (~5 GB for Anima, ~13 GB for Krea 2 with
 `krea2_turbo_nvfp4.safetensors`, ~19 GB for both), then loads the LLM. Until the chat can answer, port 8080 shows a page that says what
 is loading (the LLM download with its progress, the LLM loading on the GPU, the chat's
-setup, or what failed) and opens the chat by itself, with the arthouse model already
+setup, or what failed) and opens the chat by itself, with the pod's LLM already
 selected, once the LLM answers and Open WebUI has its admin account. That page never
 reaches Open WebUI, so nobody else can claim the first sign-up. Before it, while
 ComfyUI's own models download and ComfyUI starts, the port is still closed and Runpod
@@ -335,8 +335,8 @@ secret later, the two differ. The password only works on the sign-in page, which
 about 10 tries a minute for the whole pod (about 14,000 a day: choose a password that is
 not a phrase people use; the boot says so when it is under 12 bytes); the cookie it sets, the link and the header use the pod's
 token. Someone who keeps trying can hold that page back; the link in the Logs still
-works. When the chat's password is not used (the template sets none, or names a Runpod
-secret that was not found), ComfyUI's sign-in page says so and what to do instead.
+works. When the template sets no password for the chat, ComfyUI's sign-in page says so and
+what to do instead.
 
 The token is `COMFYUI_TOKEN` when set (use a Runpod secret; it is not printed), else
 `OPEN_BUTTON_TOKEN` (Vast.ai), else one generated on the first boot, kept in
@@ -371,8 +371,8 @@ a restart, not a new image:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ARTHOUSE_REF`, `ARTHOUSE_REPO` | the release's tag (`v0.23.0`), `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
-| `DANBOORU_REF`, `DANBOORU_REPO` | `v0.2.0`, `https://github.com/tcpassos/mcp-danbooru` | mcp-danbooru version installed on boot: branch, tag or commit. Images up to 0.19.0 use `master`, which stays frozen at 0.1.0 (the last version named `mcp-danbooru-characters`) |
+| `ARTHOUSE_REF`, `ARTHOUSE_REPO` | the release's tag (`v0.24.0`), `https://github.com/tcpassos/arthouse` | arthouse version installed on boot: branch, tag or commit |
+| `DANBOORU_REF`, `DANBOORU_REPO` | `v0.3.0`, `https://github.com/tcpassos/mcp-danbooru` | mcp-danbooru version installed on boot: branch, tag or commit. Images up to 0.19.0 use `master`, which stays frozen at 0.1.0 (the last version named `mcp-danbooru-characters`) |
 | `CIVITAI_ACCOUNT_LEVEL` | `false` | `true`: Civitai searches follow the browsing level saved in the `CIVITAI_TOKEN` account, instead of what anyone sees |
 | `ARTHOUSE_RENDER_WAIT` | `90` | Seconds a render waits before answering "running" |
 | `STACK_PORT` | `8080` | The chat's port |
@@ -381,6 +381,7 @@ Each image release pins its defaults:
 
 | Image | arthouse (`ARTHOUSE_REF`) | Open WebUI | llama.cpp | mcp-danbooru |
 |---|---|---|---|---|
+| `comfyui-cloud-chat:0.24.0`, `arthouse-chat:0.24.0` (every LLM in the chat has arthouse, and the pod's LLM can come from the config; an older image ignores the config's `chat` block) | `v0.24.0` (template and image default) | 0.14.0 | v1.2.0 (not in `arthouse-chat`) | `v0.3.0` |
 | `comfyui-cloud-chat:0.23.0`, `arthouse-chat:0.23.0` (a model deleted from the chat stays deleted; on an older image, even with this arthouse, the next boot downloads it again) | `v0.23.0` (template and image default) | 0.14.0 | v1.2.0 (not in `arthouse-chat`) | `v0.2.0` |
 | `comfyui-cloud-chat:0.22.0`, `arthouse-chat:0.22.0` | `v0.22.0` (template and image default) | 0.14.0 | v1.2.0 (not in `arthouse-chat`) | `v0.2.0` |
 | `comfyui-cloud-chat:0.21.1` (with the models on a global volume, the LLM stays on the container's disk) | `v0.21.0` (template and image default) | 0.14.0 | v1.2.0 | `v0.2.0` |
@@ -388,7 +389,7 @@ Each image release pins its defaults:
 | `comfyui-cloud-chat:0.20.0` | `v0.20.0` (template and image default) | 0.14.0 | v1.2.0 | `v0.2.0` |
 | `comfyui-cloud-chat:0.19.0` | `v0.19.0` (template and image default) | 0.14.0 | v1.2.0 | `master` |
 | `comfyui-cloud-chat:0.18.1` | `v0.18.1` (template; image default `main`) | 0.14.0 | v1.1.0 | `master` |
-| next | its release tag (image default too) | 0.14.0 | see `LLAMA_CPP_REF` | `v0.2.0` |
+| next | its release tag (image default too) | 0.14.0 | see `LLAMA_CPP_REF` | `v0.3.0` |
 
 On every boot, `arthouse-install-apps` resolves `ARTHOUSE_REF` and `DANBOORU_REF` to a commit
 and installs each into `/workspace/apps/`, unless that commit is already there. The

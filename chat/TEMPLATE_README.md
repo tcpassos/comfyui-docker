@@ -5,7 +5,7 @@ before, on port 8188. The chat is on port 8080: you describe the scene in plain 
 LLM writes the prompt, renders the image in ComfyUI, checks the preview and fixes what
 came out different.
 
-Image: `tcpassos/comfyui-cloud-chat:0.23.0`, built on `tcpassos/comfyui-cloud`.
+Image: `tcpassos/comfyui-cloud-chat:0.24.0`, built on `tcpassos/comfyui-cloud`.
 This page has what you need to start. The rest is in the
 [full guide](https://github.com/tcpassos/comfyui-docker/blob/master/chat/GUIDE.md).
 
@@ -32,6 +32,7 @@ This page has what you need to start. The rest is in the
 - Variations side by side, or a numbered sheet of images of the same character.
 - A new image that follows the pose or the depth of an earlier one or, with Anima, its
   line art or a sketch you draw in the chat.
+- A look that came out well, kept by name and used again in other images.
 - Another version of a model, from its Civitai or Hugging Face link, in the place of the
   one the pod came with.
 - Video, once a video model is installed (see below).
@@ -60,8 +61,8 @@ pod's ports.
 
 ## Environment variables
 
-The template already fills in what it needs, and the config in `CONFIG_URL` says which LLM
-the chat uses. These are the ones you may want to change:
+The template already fills in what it needs. The config in `CONFIG_URL` can name the chat's
+LLM; without one there, the default LLM runs. These are the ones you may want to change:
 
 | Variable | What for |
 |---|---|
