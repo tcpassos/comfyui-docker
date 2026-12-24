@@ -56,6 +56,7 @@ Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import
 | `HF_TOKEN` | — | Hugging Face token. Required for gated models (FLUX.1, LTX-2.5, etc.), whose terms its account must accept on the model's page first. |
 | `CIVITAI_TOKEN` | — | Civitai API token. Required for Civitai models. |
 | `INSTALL_SAGE` | `true` | Install SageAttention 2.x at boot. |
+| `COMFY_SAGE_ATTENTION` | `off` | `auto` starts ComfyUI with `--use-sage-attention` when SageAttention works on this GPU. |
 | `SAGE_PREBUILT` | `true` | Try a prebuilt wheel matching your GPU's SM before any source build. |
 | `SAGE_PREBUILT_REPO` | `tcpassos/sage-wheels-linux` | GitHub repo for prebuilt Sage wheels. |
 | `SAGE_PREBUILT_TAG` | _(empty)_ | Pin one release tag (rollback). Empty = newest release matching torch/CUDA/Python. |
@@ -63,6 +64,8 @@ Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import
 | `UPDATE_NODES` | `false` | `git pull` unpinned custom nodes on every boot. |
 | `COMFYUI_PORT` | `8188` | ComfyUI / nginx port. |
 | `COMFYUI_TOKEN` | generated | The token ComfyUI's port asks for (at least 20 characters of `A-Z a-z 0-9 _ -`; use a secret). Empty: generated on first boot and kept in `/workspace/.comfyui-token`. |
+| `COMFYUI_LOGIN_PASSWORD` | — | A password of your own for ComfyUI's sign-in page, any characters, when no token is set. Use a secret. |
+| `COMFYUI_LOGIN_HINT` | — | What the sign-in page tells people to type, in your own words. Anyone with the address reads it. |
 | `COMFYUI_AUTH_MODE` | `token` | `off` drops the token: whoever has the address can use ComfyUI and run code on the pod. |
 | `OPEN_BUTTON_PORT` | — | *(Vast.ai)* Sets the blue **Open** button target. |
 | `OPEN_BUTTON_TOKEN` | — | *(Vast.ai)* Appended to the Open URL as `?token=`; used as ComfyUI's token when `COMFYUI_TOKEN` is not set. |

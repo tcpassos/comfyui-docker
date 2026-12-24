@@ -12,7 +12,7 @@ set -uo pipefail
 # ----- Where the models and the data live -------------------------------------
 # Sets WORKSPACE (the data) and MODELS_DIR (the models; $WORKSPACE/models links to it
 # when it is elsewhere, such as a Runpod global volume). Before anything is written.
-# The chat image's start.sh already ran it: then it changes nothing.
+# An image built on this one may have run it already: then it changes nothing.
 # shellcheck source=storage.sh
 source /usr/local/lib/comfy-storage.sh
 
@@ -35,88 +35,18 @@ warn() { echo -e "${C_YELLOW}[!]${C_RESET} $*"; }
 err()  { echo -e "${C_RED}[-]${C_RESET} $*" >&2; }
 
 # ----- Access to ComfyUI's public port ----------------------------------------
-# ComfyUI runs code for whoever reaches it (custom nodes, ComfyUI-Manager), so the
-# public port asks for a token by default; see /etc/nginx/comfyui.conf.template.
-#   COMFYUI_AUTH_MODE=token (default): the token is COMFYUI_TOKEN (a Runpod secret, for
-#     one you know ahead), else Vast.ai's OPEN_BUTTON_TOKEN (so its Open button works),
-#     else one generated on the first boot and kept on the volume.
-#   The sign-in page (401.html, from comfy-auth/login.html) takes that token, or in the
-#   chat image, when the template sets neither COMFYUI_TOKEN nor OPEN_BUTTON_TOKEN, the
-#   chat's password (COMFYUI_CHAT_TOKEN, encoded by chat/start.sh; not for templates).
-#   The cookie it sets is always the token, never the password.
-#   COMFYUI_AUTH_MODE=off: no token. Whoever has the address can use ComfyUI.
-# Settled here, before anything is downloaded, so a bad value fails fast.
-COMFY_AUTH_MODE="${COMFYUI_AUTH_MODE:-token}"
-# From chat/start.sh only (the chat's password, encoded): kept in a shell variable, out
-# of the environment of everything this script starts.
-COMFY_CHAT_TOKEN="${COMFYUI_CHAT_TOKEN:-}"; unset COMFYUI_CHAT_TOKEN
-# Also from chat/start.sh: why the chat's password is not used here, when it is not
-# (unreadable, missing, chat-off), for the sign-in page to say.
-COMFY_CHAT_NOTE="${COMFYUI_CHAT_PASSWORD_NOTE:-}"; unset COMFYUI_CHAT_PASSWORD_NOTE
-COMFY_TOKEN_FILE="${WORKSPACE}/.comfyui-token"
-case "$COMFY_AUTH_MODE" in
-    token)
-        COMFY_TOKEN=""; COMFY_TOKEN_FROM=""
-        valid_token() { [[ "$1" =~ ^[A-Za-z0-9_-]{20,}$ ]]; }
-        if [[ -n "${COMFYUI_TOKEN:-}" ]]; then
-            # It is written into nginx's config: only URL-safe characters, and long enough.
-            if [[ "$COMFYUI_TOKEN" == *"{{"* ]]; then
-                err "COMFYUI_TOKEN is '${COMFYUI_TOKEN}': Runpod did not find that secret."
-                err "Create the secret under Runpod > Secrets with that name, or fix the name."
-                exit 1
-            elif ! valid_token "$COMFYUI_TOKEN"; then
-                err "COMFYUI_TOKEN must be at least 20 characters of A-Z a-z 0-9 _ - only,"
-                err "e.g. python3 -c 'import secrets; print(secrets.token_urlsafe(32))'."
-                exit 1
-            fi
-            COMFY_TOKEN="$COMFYUI_TOKEN"; COMFY_TOKEN_FROM="COMFYUI_TOKEN"
-        elif [[ -n "${OPEN_BUTTON_TOKEN:-}" ]]; then
-            if valid_token "$OPEN_BUTTON_TOKEN"; then
-                COMFY_TOKEN="$OPEN_BUTTON_TOKEN"; COMFY_TOKEN_FROM="OPEN_BUTTON_TOKEN"
-            else
-                warn "OPEN_BUTTON_TOKEN is too short or has other characters than"
-                warn "A-Z a-z 0-9 _ - (20 or more): not used for ComfyUI, which gets"
-                warn "a token of its own. Vast's Open button will show the sign-in page."
-            fi
-        fi
-        if [[ -z "$COMFY_TOKEN" ]]; then
-            if [[ ! -s "$COMFY_TOKEN_FILE" ]]; then
-                ( umask 077; python3 -c "import secrets; print(secrets.token_urlsafe(32))" \
-                    > "$COMFY_TOKEN_FILE" ) || { err "Could not write $COMFY_TOKEN_FILE"; exit 1; }
-            fi
-            COMFY_TOKEN=$(tr -d '[:space:]' < "$COMFY_TOKEN_FILE")
-            COMFY_TOKEN_FROM="$COMFY_TOKEN_FILE"
-            if ! valid_token "$COMFY_TOKEN"; then
-                err "$COMFY_TOKEN_FILE does not hold a valid token. Delete it to get a new one."
-                exit 1
-            fi
-        fi
-        # What the sign-in page takes. chat/start.sh passes the chat's password as
-        # base64url, of any length; anything else is not used (it goes into nginx's config).
-        COMFY_PASSWORD="$COMFY_TOKEN"; COMFY_PASSWORD_FROM="$COMFY_TOKEN_FROM"
-        if [[ "$COMFY_TOKEN_FROM" == "$COMFY_TOKEN_FILE" \
-                && "$COMFY_CHAT_TOKEN" =~ ^[A-Za-z0-9_-]+$ ]]; then
-            COMFY_PASSWORD="$COMFY_CHAT_TOKEN"; COMFY_PASSWORD_FROM="WEBUI_ADMIN_PASSWORD"
-        fi
-        unset -f valid_token
-        COMFY_AUTH_DEFAULT=deny
-        ok "ComfyUI's port asks for a token (from ${COMFY_TOKEN_FROM})"
-        ;;
-    off)
-        # Nothing matches this one: it is never shown or kept.
-        COMFY_TOKEN_FROM=""; COMFY_PASSWORD_FROM=""
-        COMFY_TOKEN=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
-        COMFY_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
-        COMFY_AUTH_DEFAULT=allow
-        warn "========================================================="
-        warn " COMFYUI_AUTH_MODE=off: ComfyUI has NO token. Whoever has"
-        warn " this pod's address can use it and run code on the pod."
-        warn "========================================================="
-        ;;
-    *)
-        err "COMFYUI_AUTH_MODE must be 'token' (default) or 'off', not '${COMFY_AUTH_MODE}'"
-        exit 1
-        ;;
+# The token, the sign-in page's password and what that page says; see comfy-auth.
+# shellcheck source=auth.sh
+source /usr/local/lib/comfy-auth.sh || { err "ComfyUI's access could not be set up. Aborting."; exit 1; }
+
+# ----- ComfyUI's attention -----------------------------------------------------
+# COMFY_SAGE_ATTENTION=auto: ComfyUI starts with --use-sage-attention when SageAttention
+# is there (see "Sage Attention install" below). off (default): nodes may use it, ComfyUI
+# itself does not. Checked here so a bad value fails fast.
+COMFY_SAGE_ATTENTION="${COMFY_SAGE_ATTENTION:-off}"
+case "$COMFY_SAGE_ATTENTION" in
+    auto|off) ;;
+    *) err "COMFY_SAGE_ATTENTION must be 'off' (default) or 'auto', not '${COMFY_SAGE_ATTENTION}'"; exit 1 ;;
 esac
 
 # ----- SSH (Vast.ai compatibility) -------------------------------------------
@@ -262,7 +192,7 @@ fi
 
 # ----- The config --------------------------------------------------------------
 # CONFIG_URL, else the volume's config.json, else one built into the image; see
-# comfy-config. The chat image's start.sh already ran it: then it changes nothing.
+# comfy-config. An image built on this one may have run it already: then it changes nothing.
 # shellcheck source=config.sh
 source /usr/local/lib/comfy-config.sh || { err "No config to start with. Aborting."; exit 1; }
 
@@ -524,7 +454,27 @@ ulimit -l unlimited 2>/dev/null || true
 COMFY_PIDFILE=/run/comfyui.pid
 COMFY_RESTART_FLAG=/run/comfyui.restart
 rm -f "$COMFY_RESTART_FLAG"
+# With COMFY_SAGE_ATTENTION=auto, adds the flag when the import ComfyUI makes for it works:
+# without the package the flag would stop ComfyUI at start. Arguments that already choose
+# an attention win (ComfyUI takes one). Looked at on every start: a restart may follow an
+# install.
+COMFY_ATTENTION_ARGS=()
+choose_attention() {
+    local arg
+    COMFY_ATTENTION_ARGS=()
+    [[ "$COMFY_SAGE_ATTENTION" == auto ]] || return 0
+    for arg in "$@"; do
+        [[ "$arg" == --use-*-attention ]] && return 0
+    done
+    if python3 -c "from sageattention import sageattn" 2>/dev/null; then
+        COMFY_ATTENTION_ARGS=(--use-sage-attention)
+        ok "SageAttention is installed: ComfyUI starts with it"
+    else
+        warn "SageAttention is not installed: ComfyUI starts without it"
+    fi
+}
 start_comfyui() {
+    choose_attention "$@"
     # ComfyUI and its custom nodes never get the token.
     env -u COMFYUI_TOKEN -u OPEN_BUTTON_TOKEN python3 main.py \
         --listen 127.0.0.1 \
@@ -533,6 +483,7 @@ start_comfyui() {
         --enable-cors-header \
         --disable-smart-memory \
         "${COMFY_CACHE_ARGS[@]}" \
+        "${COMFY_ATTENTION_ARGS[@]}" \
         "$@" &
     COMFY_PID=$!
     echo "$COMFY_PID" > "$COMFY_PIDFILE"
@@ -568,31 +519,7 @@ done
     /etc/nginx/comfyui.conf.template > /etc/nginx/conf.d/comfyui.conf.tmp ) \
     && mv -f /etc/nginx/conf.d/comfyui.conf.tmp /etc/nginx/conf.d/comfyui.conf \
     || { err "Could not write nginx's config"; exit 1; }
-# The sign-in page says what to type, for where this pod's token came from. Fixed text
-# only, never the token.
-case "$COMFY_PASSWORD_FROM" in
-    WEBUI_ADMIN_PASSWORD) COMFY_LOGIN_HINT="Type the chat's password (WEBUI_ADMIN_PASSWORD in the pod's settings)"
-                          COMFY_LOGIN_ENCODE=chat ;;
-    COMFYUI_TOKEN)        COMFY_LOGIN_HINT="Type the pod's COMFYUI_TOKEN (Runpod: Edit Pod, Environment Variables; or the secret it names)"
-                          COMFY_LOGIN_ENCODE=plain ;;
-    OPEN_BUTTON_TOKEN)    COMFY_LOGIN_HINT="Use Vast.ai's Open button, or type the instance's OPEN_BUTTON_TOKEN"
-                          COMFY_LOGIN_ENCODE=plain ;;
-    *)                    COMFY_LOGIN_HINT="Type the token from the pod's log (the line 'ComfyUI: open …?token=…'), or open that link"
-                          COMFY_LOGIN_ENCODE=plain
-        # In the chat image, say why the chat's password does not open it.
-        case "$COMFY_CHAT_NOTE" in
-            unreadable) COMFY_LOGIN_HINT="The chat's password does not open ComfyUI on this pod: the pod could not read WEBUI_ADMIN_PASSWORD. Open the link in the pod's Logs (the line 'ComfyUI: open …?token=…'), or type the token from it" ;;
-            chat-off)   COMFY_LOGIN_HINT="This pod runs without the chat (CHAT=off), so the chat's password does not open ComfyUI: open the link in the pod's Logs (the line 'ComfyUI: open …?token=…'), type the token from it, or set COMFYUI_TOKEN" ;;
-            missing)    COMFY_LOGIN_HINT="The template sets no WEBUI_ADMIN_PASSWORD, so ComfyUI has a token of its own: open the link in the pod's Logs (the line 'ComfyUI: open …?token=…'), or type the token from it. Set WEBUI_ADMIN_PASSWORD to use the chat's password here" ;;
-        esac ;;
-esac
-COMFY_LOGIN_PAGE=$(< /etc/nginx/comfy-auth/login.html) && [[ -n "$COMFY_LOGIN_PAGE" ]] \
-    || { err "ComfyUI's sign-in page template is missing"; exit 1; }
-COMFY_LOGIN_PAGE=${COMFY_LOGIN_PAGE//__HINT__/"$COMFY_LOGIN_HINT"}
-COMFY_LOGIN_PAGE=${COMFY_LOGIN_PAGE//__ENCODE__/"$COMFY_LOGIN_ENCODE"}
-printf '%s\n' "$COMFY_LOGIN_PAGE" > /etc/nginx/comfy-auth/401.html.tmp \
-    && chmod 644 /etc/nginx/comfy-auth/401.html.tmp \
-    && mv -f /etc/nginx/comfy-auth/401.html.tmp /etc/nginx/comfy-auth/401.html \
+comfy_login_page /etc/nginx/comfy-auth/login.html /etc/nginx/comfy-auth/401.html \
     || { err "Could not write ComfyUI's sign-in page"; exit 1; }
 nginx -t || { err "nginx config test failed"; exit 1; }
 nginx
@@ -616,7 +543,7 @@ done
 # ----- How to open ComfyUI ---------------------------------------------------
 # Always said, so the log never leaves anyone guessing. Only a token the pod generated
 # goes in it (as a ready-made link): one set in COMFYUI_TOKEN / OPEN_BUTTON_TOKEN / the
-# chat's password is already known to whoever set it, and stays out of the log (which
+# sign-in page's password is already known to whoever set it, and stays out of the log (which
 # an agent that manages the pod may read). The link goes only to the container's own
 # output (Runpod: the pod's Logs), never to comfyforge-boot.log on the volume.
 VAST_PORT_VAR="VAST_TCP_PORT_${PORT}"
@@ -630,8 +557,9 @@ fi
 if [[ "$COMFY_AUTH_MODE" != token ]]; then
     ok "ComfyUI: open ${COMFY_ADDR} (no token: COMFYUI_AUTH_MODE=${COMFY_AUTH_MODE})"
 else
-    if [[ "$COMFY_PASSWORD_FROM" == WEBUI_ADMIN_PASSWORD ]]; then
-        ok "ComfyUI: open ${COMFY_ADDR} and type the chat's password (the template's WEBUI_ADMIN_PASSWORD)"
+    if [[ "$COMFY_PASSWORD_FROM" == COMFYUI_LOGIN_PASSWORD ]]; then
+        ok "ComfyUI: open ${COMFY_ADDR} and sign in. The page says:"
+        printf '         %s\n' "$COMFY_PAGE_LABEL"
     elif [[ "$COMFY_TOKEN_FROM" != "$COMFY_TOKEN_FILE" ]]; then
         ok "ComfyUI: open ${COMFY_ADDR} and type the value of ${COMFY_TOKEN_FROM}"
         ok "         (scripts: the header 'Authorization: Bearer <token>')"

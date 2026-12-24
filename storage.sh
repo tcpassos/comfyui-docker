@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # =============================================================================
 #  comfy-storage — where the models and the data live. Sourced, not run: by
-#  chat/start.sh and by entrypoint.sh, before their first write.
+#  entrypoint.sh, or before it by an image built on this one, ahead of any write.
 #
 #  Models are a cache: everything in the models folder comes back from config.json
 #  at the next boot. The data (chats, gallery, outputs, workflows, tokens, nodes,
@@ -9,7 +9,7 @@
 #
 #    MODELS_DIR         Where the models are (default: $WORKSPACE/models). When it is
 #                       another folder, $WORKSPACE/models becomes a link to it, so
-#                       ComfyUI, provisioning and arthouse keep using that path.
+#                       ComfyUI, provisioning and the rest keep using that path.
 #    STORAGE_MODE       auto (default) or manual. auto, on a Runpod pod and only there,
 #                       finds a global volume and puts the models on it:
 #                         - a global volume beside /workspace (with a network volume
@@ -21,8 +21,8 @@
 #                           also set on a Runpod pod with no volume at /workspace).
 #                       manual uses MODELS_DIR and WORKSPACE as given.
 #    COMFY_SCRATCH_DIR  The container's disk, for downloads that go to an object store,
-#                       and for the chat's LLM, which stays there instead of going to
-#                       one (default /var/tmp/comfy-scratch).
+#                       and for files an image built on this one keeps out of it
+#                       (default /var/tmp/comfy-scratch).
 #
 #  A global volume is object storage behind a mount: no hard links, file locks,
 #  permission bits or atomic rename. It is told apart from a network volume or the

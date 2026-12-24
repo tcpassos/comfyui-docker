@@ -3,9 +3,9 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ComfyUI: sign in</title>
 <!-- A template: comfy-entrypoint writes 401.html from it on every boot, filling in the
-     label (what to type, for where this pod's token came from) and data-encode ("chat"
-     when the token is the chat's password, sent as base64url of its UTF-8; "plain"
-     otherwise). -->
+     label (what to type, for where this pod's token came from) and data-encode
+     ("password" when it is COMFYUI_LOGIN_PASSWORD, sent as base64url of its UTF-8;
+     "plain" when it is the token). -->
 <style>
 body{font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:4rem auto;padding:0 1rem;color:#ddd;background:#16161a}
 code{background:#2a2a30;padding:.1em .3em;border-radius:4px}
@@ -32,8 +32,8 @@ small{color:#999}
 (function () {
   var form = document.getElementById('login'), input = document.getElementById('password'),
       msg = document.getElementById('msg'), button = form.querySelector('button');
-  // The chat's password becomes the token the pod derived from it: trimmed, NFC,
-  // UTF-8, base64url without "=" (as chat/start.sh does).
+  // The password is sent the way the pod keeps it: trimmed, NFC, UTF-8, base64url
+  // without "=" (as comfy-auth does).
   function b64url(text) {
     var bytes = new TextEncoder().encode(text), bin = '';
     for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
@@ -42,7 +42,7 @@ small{color:#999}
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     var value = input.value.trim();
-    if (form.dataset.encode === 'chat') value = b64url(value.normalize('NFC'));
+    if (form.dataset.encode === 'password') value = b64url(value.normalize('NFC'));
     button.disabled = true; msg.textContent = '';
     // The right password gets the pod's cookie (a 204); it never reaches the address
     // bar or the history. Then the page this browser asked for loads again, now signed in.
