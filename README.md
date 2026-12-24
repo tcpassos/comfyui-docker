@@ -99,6 +99,24 @@ torch 2.12.0+cu130 cuda 13.0 tv 0.27.0+cu130 ta 2.11.0+cu130
 >
 > `sageattention` is NOT in the image — it is installed at boot (prebuilt wheel from `$SAGE_PREBUILT_REPO` matching your GPU's SM). See *About SageAttention install order* below.
 
+### Check it with arthouse's nodes and workflows
+
+`tests/check-image.sh` starts the image on the CPU with the custom nodes of a checkout of
+[arthouse](https://github.com/tcpassos/arthouse), without any model, and runs arthouse's
+own check of ComfyUI on it. It needs Docker, `jq` and `uv`, and no GPU:
+
+```bash
+tests/check-image.sh tcpassos/comfyui-cloud:latest ../arthouse
+```
+
+It finds nodes that no longer load and inputs or values that were renamed. It says nothing
+about the pictures: before a release with a new ComfyUI, render with each model on a GPU.
+
+GitHub runs it on every pull request (`.github/workflows/ci.yml`), with the arthouse
+version named there. [Renovate](https://github.com/apps/renovate) opens a pull request when
+ComfyUI has a new release (`renovate.json`); nobody merges it but a person, and publishing
+the image stays manual.
+
 ### About SageAttention install order
 
 Sage 2.x has to match the GPU's compute capability (SM 80/86/89/90/120) and
@@ -149,7 +167,8 @@ The image trades the heavy `-devel` base + `pip` for a leaner stack:
   makes at startup). If the host's NVIDIA driver is too old for the
   image's CUDA runtime, the pod aborts in <1s with a clear message
   instead of burning ~40 min on doomed model downloads. Pick a pod with
-  a higher "CUDA Version" filter and redeploy.
+  a higher "CUDA Version" filter and redeploy. With `--cpu` in the container's
+  arguments the check is skipped: ComfyUI then runs without a GPU, only good for tests.
 - **`git clone --depth 1`** for ComfyUI — drops history, ~50 MB smaller and
   marginally faster build.
 
@@ -183,6 +202,7 @@ RunPod Console → **Templates** → **+ New Template**:
 | `COMFYUI_LOGIN_PASSWORD` | optional — a password of your own for ComfyUI's sign-in page, with any characters (up to 3,000 bytes), instead of the generated token. Use a RunPod secret. Not used when `COMFYUI_TOKEN` or `OPEN_BUTTON_TOKEN` is set. |
 | `COMFYUI_LOGIN_HINT` | optional — what the sign-in page tells people to type, in your own words, e.g. where they find the password. Anyone who opens the address reads it. Not used when `COMFYUI_TOKEN` or `OPEN_BUTTON_TOKEN` is set. |
 | `COMFYUI_AUTH_MODE` | `token` (default) / `off`. `off` drops the token: whoever has the pod's address can use ComfyUI and run code on the pod. |
+| `COMFY_MIN_CONTAINER_DISK_GB` | `15` (default) — the entrypoint aborts when the container's disk has less than this free. Lower it only for a config that installs little. |
 | `INSTALL_SAGE` | `true` (default) — install SageAttention 2.x at boot if not already present. Set to `false` to skip entirely. |
 | `COMFY_SAGE_ATTENTION` | `off` (default) — only nodes that ask for SageAttention use it. `auto` starts ComfyUI with `--use-sage-attention` when the package works on this GPU, and without it otherwise. An attention chosen in the container's arguments (`--use-…-attention`) wins. |
 | `SAGE_PREBUILT` | `true` (default) — before building from source, try to download a prebuilt wheel from `$SAGE_PREBUILT_REPO` matching the running torch / CUDA / Python / GPU SM. Set to `false` to force a local build. |

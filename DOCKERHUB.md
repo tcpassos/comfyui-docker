@@ -14,7 +14,7 @@ Custom nodes and models are declared in a `config.json` and downloaded on first 
 Both maintained tags (`latest`, `cu130`) ship the same entrypoint, nginx setup, custom-node provisioning and pre-flight GPU check. SageAttention 2.2.0 wheels are pulled at boot from [`tcpassos/sage-wheels-linux`](https://github.com/tcpassos/sage-wheels-linux).
 
 - **Image size**: ~7.2 GB
-- **ComfyUI**: v0.47.1 (overridable via `--build-arg COMFYUI_VERSION=`)
+- **ComfyUI**: the release named by `COMFYUI_VERSION` in the [Dockerfile](https://github.com/tcpassos/comfyui-docker/blob/master/Dockerfile) (overridable via `--build-arg COMFYUI_VERSION=`)
 - **Boot stack**: [`uv`](https://github.com/astral-sh/uv) for pip, `hf-xet` (HuggingFace) + `aria2c` for parallel downloads, shallow clones
 - **Pre-flight GPU check**: aborts in <1s if the host's NVIDIA driver is too old for the image's CUDA runtime (no more 40-min boots ending in `torch.cuda` errors)
 - **SageAttention 2.x**: resolved at boot — prebuilt wheel matching your GPU's SM is pulled from [`tcpassos/sage-wheels-linux`](https://github.com/tcpassos/sage-wheels-linux), cached on the volume
@@ -55,6 +55,7 @@ Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import
 | `CONFIG_URL` | *(unset)* | Public URL of a `config.json`. If unset and `/workspace/config.json` doesn't exist, the bundled example is used. |
 | `HF_TOKEN` | — | Hugging Face token. Required for gated models (FLUX.1, LTX-2.5, etc.), whose terms its account must accept on the model's page first. |
 | `CIVITAI_TOKEN` | — | Civitai API token. Required for Civitai models. |
+| `COMFY_MIN_CONTAINER_DISK_GB` | `15` | The boot stops when the container's disk has less than this free. |
 | `INSTALL_SAGE` | `true` | Install SageAttention 2.x at boot. |
 | `COMFY_SAGE_ATTENTION` | `off` | `auto` starts ComfyUI with `--use-sage-attention` when SageAttention works on this GPU. |
 | `SAGE_PREBUILT` | `true` | Try a prebuilt wheel matching your GPU's SM before any source build. |
