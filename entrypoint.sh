@@ -50,9 +50,9 @@ case "$COMFY_SAGE_ATTENTION" in
 esac
 
 # ----- SSH (Vast.ai compatibility) -------------------------------------------
-# RunPod injects authorized_keys via its own template wrapper. Vast.ai expects
-# the image to handle SSH itself: read PUBLIC_KEY / SSH_PUBLIC_KEY env, write
-# authorized_keys, start sshd. Harmless on RunPod (the var is just empty).
+# RunPod injects authorized_keys via its own template wrapper. Vast.ai, when it runs the
+# image's own entrypoint, only passes the account's key in SSH_PUBLIC_KEY (PUBLIC_KEY is
+# for any other host): write authorized_keys and start sshd here. Harmless on RunPod.
 SSH_KEY="${SSH_PUBLIC_KEY:-${PUBLIC_KEY:-}}"
 if [[ -n "$SSH_KEY" ]]; then
     mkdir -p /root/.ssh && chmod 700 /root/.ssh
@@ -65,16 +65,6 @@ if [[ -n "$SSH_KEY" ]]; then
         ssh-keygen -A >/dev/null 2>&1 || true
         /usr/sbin/sshd && ok "sshd running on :22"
     fi
-fi
-
-# ----- Vast.ai portal hint ---------------------------------------------------
-# Vast.ai's "Instance Portal" UI reads PORTAL_CONFIG from the container env to
-# render shortcut buttons. It must be set on the *template* (Vast passes it via
-# docker run -e), not here — env vars set inside the container are not visible
-# to Vast's portal. Print the recommended value so the user can copy/paste.
-if [[ -z "${PORTAL_CONFIG:-}" ]]; then
-    log "Vast.ai users: set this env var on your template for the portal UI:"
-    log '  PORTAL_CONFIG="localhost:8188:18188:/:ComfyUI"'
 fi
 
 # ----- Pre-flight: check disk space ------------------------------------------
@@ -101,6 +91,8 @@ check_disk() {
             err " On RunPod, edit the template and increase 'Container Disk Size'."
             err " Custom nodes (Manager, FishSpeech, etc.) install lots of"
             err " Python dependencies into the container — 30 GB+ recommended."
+            err " On Vast.ai one disk holds everything and cannot grow: delete files you"
+            err " do not need, or create an instance with a larger disk."
         else
             err " On RunPod, attach a larger Network Volume (>= ${min_gb} GB)"
             err " at /workspace before starting the pod."
@@ -560,9 +552,9 @@ done
 
 # ----- How to open ComfyUI ---------------------------------------------------
 # Always said, so the log never leaves anyone guessing. Only a token the pod generated
-# goes in it (as a ready-made link): one set in COMFYUI_TOKEN / OPEN_BUTTON_TOKEN / the
-# sign-in page's password is already known to whoever set it, and stays out of the log (which
-# an agent that manages the pod may read). The link goes only to the container's own
+# goes in it (as a ready-made link): one set in COMFYUI_TOKEN / the sign-in page's password
+# is already known to whoever set it, and Vast.ai's Open button carries OPEN_BUTTON_TOKEN.
+# Those stay out of the log (which an agent that manages the pod may read). The link goes only to the container's own
 # output (Runpod: the pod's Logs), never to comfyforge-boot.log on the volume.
 VAST_PORT_VAR="VAST_TCP_PORT_${PORT}"
 if [[ -n "${RUNPOD_POD_ID:-}" ]]; then
@@ -578,6 +570,9 @@ else
     if [[ "$COMFY_PASSWORD_FROM" == COMFYUI_LOGIN_PASSWORD ]]; then
         ok "ComfyUI: open ${COMFY_ADDR} and sign in. The page says:"
         printf '         %s\n' "$COMFY_PAGE_LABEL"
+    elif [[ "$COMFY_TOKEN_FROM" == OPEN_BUTTON_TOKEN ]]; then
+        ok "ComfyUI: open it with Vast.ai's Open button, which signs you in. At ${COMFY_ADDR}"
+        ok "         the sign-in page asks for the value of OPEN_BUTTON_TOKEN"
     elif [[ "$COMFY_TOKEN_FROM" != "$COMFY_TOKEN_FILE" ]]; then
         ok "ComfyUI: open ${COMFY_ADDR} and type the value of ${COMFY_TOKEN_FROM}"
         ok "         (scripts: the header 'Authorization: Bearer <token>')"

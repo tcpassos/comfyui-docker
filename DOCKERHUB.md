@@ -23,7 +23,7 @@ Both maintained tags (`latest`, `cu130`) ship the same entrypoint, nginx setup, 
 
 ## Quick start
 
-Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import a workflow → publish → copy the URL), then point the container at it via `CONFIG_URL`. `CONFIG_URL` is optional: without it, the image boots with a minimal example (ComfyUI-Manager + Lora Manager, no models).
+Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import a workflow → publish → copy the URL), then point the container at it via `CONFIG_URL`. Without `CONFIG_URL` the container stops at boot, unless `/workspace/config.json` already exists or the image was baked with a config.
 
 ### RunPod
 
@@ -41,8 +41,10 @@ Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import
 |---|---|
 | Image Path:Tag | `tcpassos/comfyui-cloud:latest` |
 | Launch Mode | Docker ENTRYPOINT |
-| Docker Options | `-p 8188:8188 -p 22:22 -e OPEN_BUTTON_PORT=8188` |
-| Disk Space | **25 GB** minimum (no container/volume split — attach a separate volume for models) |
+| Docker Options | `-p 8188:8188 -p 22:22 -e CONFIG_URL="" -e OPEN_BUTTON_PORT=8188 -e OPEN_BUTTON_TOKEN=1` |
+| Disk Space | **100 GB**, or what your setup needs: one disk holds the nodes' packages, the models and the outputs, and it cannot be changed later |
+
+Or use the ready-made template: [ComfyUI One-Click Deploy](https://cloud.vast.ai/?ref_id=548627&creator_id=548627&name=ComfyUI%20One-Click%20Deploy). Keep `HF_TOKEN` and `CIVITAI_TOKEN` in your [Vast account settings](https://cloud.vast.ai/account/), not in a template.
 
 > The image (CUDA 13) needs NVIDIA driver **≥ R580**. On RunPod / Vast.ai, filter offers by **CUDA Version ≥ 13.0**. The image's pre-flight aborts in <1s with `error 804: forward compatibility was attempted on non supported HW` if the driver is too old: deploy another pod.
 
@@ -52,7 +54,7 @@ Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import
 
 | Variable | Default | Description |
 |---|---|---|
-| `CONFIG_URL` | *(unset)* | Public URL of a `config.json`. If unset and `/workspace/config.json` doesn't exist, the bundled example is used. |
+| `CONFIG_URL` | *(unset)* | Public URL of a `config.json`. Required unless `/workspace/config.json` already exists or the image was baked with a config. |
 | `HF_TOKEN` | — | Hugging Face token. Required for gated models (FLUX.1, LTX-2.5, etc.), whose terms its account must accept on the model's page first. |
 | `CIVITAI_TOKEN` | — | Civitai API token. Required for Civitai models. |
 | `COMFY_MIN_CONTAINER_DISK_GB` | `15` | The boot stops when the container's disk has less than this free. |
@@ -69,12 +71,12 @@ Generate a `config.json` at **[comfyforge.app](https://comfyforge.app)** (import
 | `COMFYUI_LOGIN_HINT` | — | What the sign-in page tells people to type, in your own words. Anyone with the address reads it. |
 | `COMFYUI_AUTH_MODE` | `token` | `off` drops the token: whoever has the address can use ComfyUI and run code on the pod. |
 | `OPEN_BUTTON_PORT` | — | *(Vast.ai)* Sets the blue **Open** button target. |
-| `OPEN_BUTTON_TOKEN` | — | *(Vast.ai)* Appended to the Open URL as `?token=`; used as ComfyUI's token when `COMFYUI_TOKEN` is not set. |
+| `OPEN_BUTTON_TOKEN` | — | *(Vast.ai)* Set it to `1` in the template: Vast generates the token its Open button carries, and the image uses it as ComfyUI's token when `COMFYUI_TOKEN` is not set. |
 | `GH_TOKEN` | — | Optional — raises GitHub API rate limit when querying Sage releases. |
 
 ### Access
 
-ComfyUI's port asks for a token: ComfyUI runs code for whoever reaches it. Open the link the pod prints in its log (`ComfyUI: open https://…/?token=…`) once and the browser remembers it; scripts send `Authorization: Bearer <token>`. `/healthz` answers without it.
+ComfyUI's port asks for a token: ComfyUI runs code for whoever reaches it. Open the link the pod prints in its log (`ComfyUI: open https://…/?token=…`) once and the browser remembers it (on Vast.ai, the **Open** button signs you in); scripts send `Authorization: Bearer <token>`. `/healthz` answers without it.
 
 ---
 
@@ -93,7 +95,7 @@ ComfyUI's port asks for a token: ComfyUI runs code for whoever reaches it. Open 
 
 ## First boot (5–15 min)
 
-1. Resolve `config.json` (from `CONFIG_URL` or the bundled example).
+1. Resolve `config.json` (from `CONFIG_URL`, the volume or the image).
 2. Clone custom nodes declared in `nodes[]`.
 3. `uv pip install -r` all node requirements in a single resolver pass.
 4. Download models in `models[]` with `aria2c` (up to 16 connections/file, falls back to `curl`).
