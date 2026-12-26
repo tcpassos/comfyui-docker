@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NAMES = ("COMFYUI_AUTH_MODE", "COMFYUI_TOKEN", "OPEN_BUTTON_TOKEN", "COMFYUI_LOGIN_PASSWORD",
+NAMES = ("COMFYUI_AUTH_MODE", "COMFYUI_TOKEN", "OPEN_BUTTON_TOKEN", "OPEN_BUTTON_PORT", "COMFYUI_PORT", "COMFYUI_LOGIN_PASSWORD",
          "COMFYUI_LOGIN_HINT")
 CLEAN = {k: v for k, v in os.environ.items() if k not in NAMES}
 OWN = "own-token-0123456789-abc"
@@ -64,6 +64,13 @@ class AuthTest(unittest.TestCase):
         self.assertEqual(got["password_from"], "OPEN_BUTTON_TOKEN")
         self.assertEqual(self.settle(OPEN_BUTTON_TOKEN="short")["encode"], "plain")
         self.assertIn("too short", self.said)
+
+    def test_the_token_of_a_button_that_opens_another_port_is_not_comfyuis(self):
+        got = self.settle(OPEN_BUTTON_TOKEN="v" * 24, OPEN_BUTTON_PORT="8188")
+        self.assertEqual(got["token_from"], "OPEN_BUTTON_TOKEN")
+        got = self.settle(OPEN_BUTTON_TOKEN="v" * 24, OPEN_BUTTON_PORT="8080", COMFYUI_LOGIN_PASSWORD="a password")
+        self.assertEqual(got["token_from"], str(self.volume / ".comfyui-token"))
+        self.assertEqual(got["password_from"], "COMFYUI_LOGIN_PASSWORD")
 
     def test_values_that_cannot_be_used_stop_the_start(self):
         for env, words in [

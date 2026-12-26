@@ -14,7 +14,7 @@ Everything heavy ships in the image; what changes per workflow lives in `/worksp
 | `tcpassos/comfyui-cloud:cu130`      | `pytorch/pytorch:2.12.0-cuda13.0-cudnn9-runtime`      | 2.12.0+cu130   | 13.0  | R580+             | `sage-2.2.0-eed55af-torch-2.12.0-cu130-py312` | Explicit CUDA 13 pin. Re-tagged from `:latest` at each release, but not guaranteed to track every `:latest` push. |
 | `tcpassos/comfyui-cloud:cu128`      | `pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime`      | 2.11.0+cu128   | 12.8  | 525.60.13+        | `sage-2.2.0-torch-2.11.0-cu128-py312` | **Retired, frozen since May 2026** (ComfyUI v0.21.1, not rebuilt). Kept only so existing pins keep working; Anima models produce noise on it. On an older-driver host, deploy another pod filtered by CUDA ≥ 13.0. |
 
-Each release is also published under its version (`tcpassos/comfyui-cloud:0.25.0`), which never moves: the one to use for [an image built on top of this one](#building-an-image-on-top-of-this-one).
+Each release is also published under its version (`tcpassos/comfyui-cloud:0.26.1`), which never moves: the one to use for [an image built on top of this one](#building-an-image-on-top-of-this-one).
 
 All maintained tags (`latest`, `cu130`, `bake-v1`) are built from the same Dockerfile on the CUDA 13 base, with the same entrypoint, nginx setup, custom-node provisioning and pre-flight GPU check; they differ only in when they were last re-tagged (`bake-v1` pins the bake contract version). The entrypoint queries [`tcpassos/sage-wheels-linux`](https://github.com/tcpassos/sage-wheels-linux) at boot and pulls the wheel whose `torch-X-cuY-pyZ` tag matches the running container and whose SM matches the detected GPU.
 
@@ -199,8 +199,8 @@ RunPod Console → **Templates** → **+ New Template**:
 | `UPDATE_NODES` | `false` (default) — does not update existing custom nodes on boot, keeping deploys reproducible. `true` runs `git pull --ff-only` on every node without a pinned `ref`. |
 | `COMFYUI_PORT` | `8188` (optional, default is 8188) |
 | `COMFYUI_TOKEN` | optional — the token ComfyUI's port asks for (see [Access](#access-the-comfyui-token)). Use a RunPod secret, e.g. `{{ RUNPOD_SECRET_comfyui_token }}`: at least 20 characters of `A-Z a-z 0-9 _ -`. Empty: the pod generates one. |
-| `COMFYUI_LOGIN_PASSWORD` | optional — a password of your own for ComfyUI's sign-in page, with any characters (up to 3,000 bytes), instead of the generated token. Use a RunPod secret. Not used when `COMFYUI_TOKEN` or `OPEN_BUTTON_TOKEN` is set. |
-| `COMFYUI_LOGIN_HINT` | optional — what the sign-in page tells people to type, in your own words, e.g. where they find the password. Anyone who opens the address reads it. Not used when `COMFYUI_TOKEN` or `OPEN_BUTTON_TOKEN` is set. |
+| `COMFYUI_LOGIN_PASSWORD` | optional — a password of your own for ComfyUI's sign-in page, with any characters (up to 3,000 bytes), instead of the generated token. Use a RunPod secret. Not used when `COMFYUI_TOKEN` is set, or `OPEN_BUTTON_TOKEN` for ComfyUI's port. |
+| `COMFYUI_LOGIN_HINT` | optional — what the sign-in page tells people to type, in your own words, e.g. where they find the password. Anyone who opens the address reads it. Not used when `COMFYUI_TOKEN` is set, or `OPEN_BUTTON_TOKEN` for ComfyUI's port. |
 | `COMFYUI_AUTH_MODE` | `token` (default) / `off`. `off` drops the token: whoever has the pod's address can use ComfyUI and run code on the pod. |
 | `COMFY_MIN_CONTAINER_DISK_GB` | `15` (default) — the entrypoint aborts when the container's disk has less than this free. Lower it only for a config that installs little. |
 | `INSTALL_SAGE` | `true` (default) — install SageAttention 2.x at boot if not already present. Set to `false` to skip entirely. |
@@ -294,13 +294,13 @@ The first boot is the same as on RunPod (about 5 to 15 minutes). When the log sa
 
 ### Subsequent boots
 
-**Stop** keeps the instance's disk, and you keep paying for it, so the next start skips the clones and downloads. Starting needs a free GPU on the same machine, and the external port can change. **Destroy** deletes the disk.
+**Stop** keeps the instance's disk, and you keep paying for it, so the next start skips the clones and downloads. Starting needs a free GPU on the same machine, and the address can change on a host without a static IP. **Destroy** deletes the disk.
 
 ## Access: the ComfyUI token
 
 ComfyUI runs code for whoever reaches it (custom nodes, ComfyUI-Manager), so the public port asks for a token. nginx on `8188` checks it and does not pass it on (header, cookie or `?token=`); ComfyUI itself only listens on `127.0.0.1:8189` inside the pod. ComfyUI still runs as root on the same machine, so anything that runs inside it (a custom node) can read the token's file.
 
-- **Where the token comes from**: `COMFYUI_TOKEN` (a RunPod secret, `{{ RUNPOD_SECRET_<name> }}`, so you know it ahead), else `OPEN_BUTTON_TOKEN` (Vast.ai, when it is 20+ characters of `A-Z a-z 0-9 _ -`), else one generated on the first boot and kept in `/workspace/.comfyui-token`. To get a new one, delete that file and restart the pod.
+- **Where the token comes from**: `COMFYUI_TOKEN` (a RunPod secret, `{{ RUNPOD_SECRET_<name> }}`, so you know it ahead), else `OPEN_BUTTON_TOKEN` (Vast.ai, when it is 20+ characters of `A-Z a-z 0-9 _ -` and `OPEN_BUTTON_PORT` is ComfyUI's port), else one generated on the first boot and kept in `/workspace/.comfyui-token`. To get a new one, delete that file and restart the pod.
 - **In a browser**: open ComfyUI's address and type the token in the sign-in page; it says what to type for this pod: the token, or `COMFYUI_LOGIN_PASSWORD` when the template sets it and no token (in the chat image, the chat's password: see the [chat README](https://github.com/tcpassos/arthouse-chat#comfyuis-token)). Only the sign-in page takes the password; the link and the header take the token. Or open `https://<pod-id>-8188.proxy.runpod.net/?token=<token>` once. When the pod generated the token, it prints this link in its log (RunPod: **Connect → Logs**) on every boot, only there and never in `/workspace/comfyforge-boot.log`; a token you set yourself, or one Vast.ai generated for its Open button, is not printed, and the log says how to sign in instead. Either way the pod sets a cookie and the token never stays in the address bar; the browser remembers it for a year.
 - **From a script or arthouse**: send `Authorization: Bearer <token>`. For arthouse, set `ARTHOUSE_COMFYUI_AUTH="Bearer <token>"`.
 - **Without a token**: the sign-in page (HTTP 401). `/healthz` answers without it, for health checks.
@@ -355,6 +355,7 @@ An image can add its own services to this one, as the [chat image](https://githu
 - **Before that**, a bash script can source these two, in this order. Each settles its part once per start; the entrypoint then finds it done.
   - `/usr/local/lib/comfy-storage.sh`, before the first write: exports `WORKSPACE` (the data), `MODELS_DIR` (also reachable as `$WORKSPACE/models`), `COMFY_MODELS_OBJECT_STORE` (`1` when the models are on a global volume), `COMFY_SCRATCH_DIR` (the container's disk) and `COMFY_STORAGE_NOTE` (`ephemeral-data` when the data is lost with the pod). See [Storage](#storage-models-and-data).
   - `/usr/local/lib/comfy-config.sh`: leaves the config of this start at `$WORKSPACE/config.json`, and returns 1 when there is none. Keys this image does not know are ignored, so yours can live there.
+- **Your port's address** (from 0.26.1 on): source `/usr/local/lib/comfy-address.sh` and call `comfy_public_url <port>`. It prints the address people reach that port at (Runpod's proxy, or the IP and port Vast.ai gives), and returns 1 when only the person knows it.
 - **ComfyUI** answers on `127.0.0.1:8189` inside the container, without a token, once the models are in place. `comfy-restart` starts it again (after a custom node was installed), and loses whatever it is running.
 - **Public ports**: put a server block in `/etc/nginx/conf.d/`. The entrypoint starts nginx after ComfyUI answers, and stops the container when `nginx -t` fails, so check your block in the build. `8188`, `comfyui.conf` in that folder and names starting with `comfy_` in nginx's config are taken.
 - **Sign-in to ComfyUI**: `COMFYUI_LOGIN_PASSWORD` lets its page take a password your image already has, and `COMFYUI_LOGIN_HINT` says which one, or why there is none. Pass them only to `comfy-entrypoint`: it keeps them, `COMFYUI_TOKEN` and `OPEN_BUTTON_TOKEN` from ComfyUI, and your own services do not need them.

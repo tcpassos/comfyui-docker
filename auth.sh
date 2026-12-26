@@ -8,7 +8,8 @@
 #  public port asks for a token by default; see /etc/nginx/comfyui.conf.template.
 #    COMFYUI_AUTH_MODE       token (default) or off: whoever has the address can use it.
 #    COMFYUI_TOKEN           The token (a Runpod secret, for one you know ahead), else
-#                            Vast.ai's OPEN_BUTTON_TOKEN (so its Open button works), else
+#                            Vast.ai's OPEN_BUTTON_TOKEN, when its Open button opens
+#                            ComfyUI (OPEN_BUTTON_PORT) and not another port, else
 #                            one generated on the first boot and kept on the volume.
 #    COMFYUI_LOGIN_PASSWORD  A password for the sign-in page, of any characters, when the
 #                            token is the generated one. Only that page takes it: the
@@ -42,6 +43,7 @@ print(base64.urlsafe_b64encode(p.encode()).decode().rstrip("="))' 2>/dev/null
 
 _auth_settle() {
     local password="${COMFYUI_LOGIN_PASSWORD:-}" hint="${COMFYUI_LOGIN_HINT:-}" encoded
+    local port="${COMFYUI_PORT:-8188}"
     unset COMFYUI_LOGIN_PASSWORD COMFYUI_LOGIN_HINT
     COMFY_AUTH_MODE="${COMFYUI_AUTH_MODE:-token}"
     COMFY_TOKEN_FILE="${WORKSPACE}/.comfyui-token"
@@ -77,7 +79,7 @@ _auth_settle() {
         fi
         COMFY_TOKEN="$COMFYUI_TOKEN" COMFY_TOKEN_FROM=COMFYUI_TOKEN
         COMFY_PAGE_LABEL="Type the pod's COMFYUI_TOKEN (Runpod: Edit Pod, Environment Variables; or the secret it names)"
-    elif [[ -n "${OPEN_BUTTON_TOKEN:-}" ]]; then
+    elif [[ -n "${OPEN_BUTTON_TOKEN:-}" && "${OPEN_BUTTON_PORT:-$port}" == "$port" ]]; then
         if _auth_valid_token "$OPEN_BUTTON_TOKEN"; then
             COMFY_TOKEN="$OPEN_BUTTON_TOKEN" COMFY_TOKEN_FROM=OPEN_BUTTON_TOKEN
             COMFY_PAGE_LABEL="Use Vast.ai's Open button, or type the instance's OPEN_BUTTON_TOKEN"
