@@ -255,66 +255,58 @@ Stop + Start of the same pod (with volume) → boot in **~30s**:
 
 ## Vast.ai setup
 
-The same image runs on Vast.ai. The differences vs RunPod are all on the **template / docker-options** side — no separate image is needed.
+The same image runs on Vast.ai, with the public template [ComfyUI One-Click Deploy](https://cloud.vast.ai/?ref_id=548627&creator_id=548627&name=ComfyUI%20One-Click%20Deploy).
 
-### 1. Create the template
+### 1. Save your tokens
 
-Vast.ai Console → **Templates** → **New Template**:
+Add `HF_TOKEN` and `CIVITAI_TOKEN`, if your config needs them, under **Environment Variables** in your [Vast account settings](https://cloud.vast.ai/account/). Vast gives them to every instance you create, so they never go in a template. For a gated repository, such as [LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5), the token's account must first accept the terms on the repository's page.
+
+### 2. Fill in the template
+
+Open the template, click the pencil on its card and set `CONFIG_URL`. To make one of your own:
 
 | Field | Value |
 |---|---|
 | Image Path:Tag | `tcpassos/comfyui-cloud:latest` |
-| Docker Options | `-p 8188:8188 -p 22:22 -e OPEN_BUTTON_PORT=8188` |
-| Launch Mode | **Docker ENTRYPOINT** (use the image's entrypoint — do **not** pick "SSH" or "Jupyter") |
-| Disk Space | `30 GB` minimum (Vast does not separate container disk and volume — the whole instance disk holds models + nodes + container layers) |
-
-> Vast does not have a "container disk vs volume" split like RunPod. `/workspace` is just a folder on the single instance disk. Size it like `RunPod container disk + volume`.
-
-**Environment Variables** (`-e` on Docker Options, or the template's env field):
+| Docker Options | `-p 8188:8188 -p 22:22 -e CONFIG_URL="" -e OPEN_BUTTON_PORT=8188 -e OPEN_BUTTON_TOKEN=1` |
+| Launch Mode | **Docker ENTRYPOINT** (the "SSH" and "Jupyter" modes replace the image's entrypoint) |
+| Extra Filters | CUDA version 13.0 or newer, CPU architecture amd64 |
+| Disk Space | `100 GB`, or what your config needs |
 
 | Name | Value |
 |---|---|
-| `HF_TOKEN` | your HuggingFace token (read). For a gated repository, such as [LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5), its account must first accept the terms on the repository's page |
-| `CIVITAI_TOKEN` | your Civitai token |
-| `CONFIG_URL` | **required** — same as RunPod (public URL of a `config.json`), unless `/workspace/config.json` already exists or the image is baked. Without a config the entrypoint aborts. |
-| `PUBLIC_KEY` (or `SSH_PUBLIC_KEY`) | your SSH public key (one line) — the entrypoint writes it to `/root/.ssh/authorized_keys` and starts `sshd` |
+| `CONFIG_URL` | **required**, same as RunPod (public URL of a `config.json`), unless `/workspace/config.json` already exists or the image is baked. Without a config the entrypoint aborts, and Vast keeps restarting (and billing) the container. |
+| `OPEN_BUTTON_PORT` | `8188`: Vast's **Open** button points to ComfyUI |
+| `OPEN_BUTTON_TOKEN` | `1`: asks Vast to generate the token its **Open** button carries. The image uses it as ComfyUI's token when `COMFYUI_TOKEN` is not set, so the button signs you in (see [Access](#access-the-comfyui-token)) |
 | `UPDATE_NODES` | `false` (default) / `true` |
-| `OPEN_BUTTON_PORT` | `8188` — makes Vast's "Open" button point to ComfyUI |
-| `OPEN_BUTTON_TOKEN` | *(optional)* at least 20 characters of `A-Z a-z 0-9 _ -`. Vast appends `?token=...` to the Open button's URL, and the image uses it as ComfyUI's token when `COMFYUI_TOKEN` is not set, so the button signs you in (see [Access](#access-the-comfyui-token)) |
-| `PORTAL_CONFIG` | *(optional)* shortcut buttons on Vast's Instance Portal. Recommended value: `localhost:8188:18188:/:ComfyUI` |
 
-### 2. Rent an instance
+SSH is optional. Vast passes the public key saved in your [account](https://cloud.vast.ai/manage-keys/) as `SSH_PUBLIC_KEY`, and the entrypoint starts `sshd` with it. Add the key before you create the instance.
 
-- Pick an offer whose host driver supports CUDA 13 (R580+): filter by `cuda_vers>=13.0`.
-- Use the template above.
-- Rent → wait for status to flip to "Running".
+### 3. Rent an instance
 
-### 3. First boot
+- **Disk**: Vast has one disk per instance, for the packages of custom nodes, the models and the outputs. The image does not count in it. Size it like RunPod's container disk + volume, less the image. It cannot be changed later, and every start needs `COMFY_MIN_CONTAINER_DISK_GB` (15) free on it.
+- **Driver**: the image needs CUDA 13 (R580+). The public template filters for it; with the CLI, use `cuda_vers>=13.0`.
+- A Vast **volume** is optional. It is tied to one physical machine and is billed on its own; mount it at `/workspace`.
 
-Same as RunPod (~5–15 min): clone nodes, pip install, download models from `config.json`. Watch progress under **Logs** in the instance page.
+### 4. First boot and connecting
 
-### 4. Connect
-
-- **ComfyUI**: click the blue **"Open"** button on the instance card — it opens `https://<host>:<external_port>` (Vast handles TLS via its proxy).
-- **SSH**: `ssh -p <ssh_port> root@<host>` using the key whose public half you put in `PUBLIC_KEY`. Vast shows the exact command under the **SSH** tab.
-
-> **No `proxy.runpod.net` equivalent for arbitrary ports** — only the port flagged by `OPEN_BUTTON_PORT` gets the blue button.
+The first boot is the same as on RunPod (about 5 to 15 minutes). When the log says `ComfyUI: open`, click the blue **Open** button on the instance card. It opens `http://<public_ip>:<external_port>`: Vast maps the port straight to the machine, with no HTTPS proxy in between. For an encrypted connection, use an SSH tunnel, with a `COMFYUI_TOKEN` of your own to type there.
 
 ### Subsequent boots
 
-Identical to RunPod: nodes and models are on the instance disk; entrypoint skips clones and downloads. Vast **destroys** the instance if you "Stop" without paying the storage fee — keep "Idle Storage" enabled if you want the disk to persist while the GPU is detached.
+**Stop** keeps the instance's disk, and you keep paying for it, so the next start skips the clones and downloads. Starting needs a free GPU on the same machine, and the external port can change. **Destroy** deletes the disk.
 
 ## Access: the ComfyUI token
 
 ComfyUI runs code for whoever reaches it (custom nodes, ComfyUI-Manager), so the public port asks for a token. nginx on `8188` checks it and does not pass it on (header, cookie or `?token=`); ComfyUI itself only listens on `127.0.0.1:8189` inside the pod. ComfyUI still runs as root on the same machine, so anything that runs inside it (a custom node) can read the token's file.
 
 - **Where the token comes from**: `COMFYUI_TOKEN` (a RunPod secret, `{{ RUNPOD_SECRET_<name> }}`, so you know it ahead), else `OPEN_BUTTON_TOKEN` (Vast.ai, when it is 20+ characters of `A-Z a-z 0-9 _ -`), else one generated on the first boot and kept in `/workspace/.comfyui-token`. To get a new one, delete that file and restart the pod.
-- **In a browser**: open ComfyUI's address and type the token in the sign-in page; it says what to type for this pod: the token, or `COMFYUI_LOGIN_PASSWORD` when the template sets it and no token (in the chat image, the chat's password: see the [chat README](https://github.com/tcpassos/arthouse-chat#comfyuis-token)). Only the sign-in page takes the password; the link and the header take the token. Or open `https://<pod-id>-8188.proxy.runpod.net/?token=<token>` once. When the pod generated the token, it prints this link in its log (RunPod: **Connect → Logs**) on every boot, only there and never in `/workspace/comfyforge-boot.log`; a token you set yourself is not printed, and the log says where to type it instead. Either way the pod sets a cookie and the token never stays in the address bar; the browser remembers it for a year.
+- **In a browser**: open ComfyUI's address and type the token in the sign-in page; it says what to type for this pod: the token, or `COMFYUI_LOGIN_PASSWORD` when the template sets it and no token (in the chat image, the chat's password: see the [chat README](https://github.com/tcpassos/arthouse-chat#comfyuis-token)). Only the sign-in page takes the password; the link and the header take the token. Or open `https://<pod-id>-8188.proxy.runpod.net/?token=<token>` once. When the pod generated the token, it prints this link in its log (RunPod: **Connect → Logs**) on every boot, only there and never in `/workspace/comfyforge-boot.log`; a token you set yourself, or one Vast.ai generated for its Open button, is not printed, and the log says how to sign in instead. Either way the pod sets a cookie and the token never stays in the address bar; the browser remembers it for a year.
 - **From a script or arthouse**: send `Authorization: Bearer <token>`. For arthouse, set `ARTHOUSE_COMFYUI_AUTH="Bearer <token>"`.
 - **Without a token**: the sign-in page (HTTP 401). `/healthz` answers without it, for health checks.
 - **The sign-in page is slowed down**: about 10 tries a minute for the whole pod, right or wrong (behind RunPod's proxy every visitor has the same address), then HTTP 429 for a while; otherwise a guess past the limit would still tell right from wrong. It only holds back signing in: a browser already signed in, the link with `?token=` and the header are never held back. What it sets is a cookie with the token, never the password.
 - **The cookie only counts from ComfyUI's own pages**: a request from another site (another pod's page included) that carries it is refused (HTTP 403); a link from another site opens only ComfyUI's front page.
-- **Over plain HTTP** (Vast.ai's direct `http://<ip>:<port>`) the cookie travels unencrypted and the browser also sends it to other ports of that IP. Prefer Vast's HTTPS Open button, or send the header.
+- **Over plain HTTP** (Vast.ai's direct `http://<ip>:<port>`) the cookie travels unencrypted and the browser also sends it to other ports of that IP. For a private connection use an SSH tunnel (`ssh -p <ssh_port> root@<ip> -L 8188:localhost:8188`) and open `http://localhost:8188`, with a `COMFYUI_TOKEN` you set.
 - **`COMFYUI_AUTH_MODE=off`** drops the token, e.g. for a short-lived test pod. The log warns about it on every boot.
 
 ## Edit what gets downloaded
