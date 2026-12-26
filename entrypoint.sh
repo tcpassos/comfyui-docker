@@ -556,14 +556,9 @@ done
 # is already known to whoever set it, and Vast.ai's Open button carries OPEN_BUTTON_TOKEN.
 # Those stay out of the log (which an agent that manages the pod may read). The link goes only to the container's own
 # output (Runpod: the pod's Logs), never to comfyforge-boot.log on the volume.
-VAST_PORT_VAR="VAST_TCP_PORT_${PORT}"
-if [[ -n "${RUNPOD_POD_ID:-}" ]]; then
-    COMFY_ADDR="https://${RUNPOD_POD_ID}-${PORT}.proxy.runpod.net/"
-elif [[ -n "${PUBLIC_IPADDR:-}" && -n "${!VAST_PORT_VAR:-}" ]]; then
-    COMFY_ADDR="http://${PUBLIC_IPADDR}:${!VAST_PORT_VAR}/"
-else
-    COMFY_ADDR="http://<this host>:${PORT}/"
-fi
+# shellcheck source=address.sh
+source /usr/local/lib/comfy-address.sh
+COMFY_ADDR="$(comfy_public_url "$PORT" || echo "http://<this host>:${PORT}")/"
 if [[ "$COMFY_AUTH_MODE" != token ]]; then
     ok "ComfyUI: open ${COMFY_ADDR} (no token: COMFYUI_AUTH_MODE=${COMFY_AUTH_MODE})"
 else

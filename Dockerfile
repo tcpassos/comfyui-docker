@@ -75,6 +75,7 @@ COPY provision.sh /usr/local/bin/comfy-provision
 COPY storage.sh /usr/local/lib/comfy-storage.sh
 COPY config.sh /usr/local/lib/comfy-config.sh
 COPY auth.sh /usr/local/lib/comfy-auth.sh
+COPY address.sh /usr/local/lib/comfy-address.sh
 COPY merge-preinstalled.sh /usr/local/bin/comfy-merge-preinstalled
 COPY restart.sh /usr/local/bin/comfy-restart
 COPY model-cache.py /usr/local/bin/comfy-model-cache
@@ -93,6 +94,7 @@ RUN sed -i 's/\r$//' /usr/local/bin/comfy-entrypoint \
                      /usr/local/lib/comfy-storage.sh \
                      /usr/local/lib/comfy-config.sh \
                      /usr/local/lib/comfy-auth.sh \
+                     /usr/local/lib/comfy-address.sh \
                      /etc/nginx/comfyui.conf.template \
     && chmod +x /usr/local/bin/comfy-entrypoint \
               /usr/local/bin/comfy-provision \
