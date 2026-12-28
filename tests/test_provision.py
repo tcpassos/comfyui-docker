@@ -79,6 +79,44 @@ class ReplacedModelTest(unittest.TestCase):
             self.own.unlink()
 
 
+class MissingSecretTest(unittest.TestCase):
+    """Runpod leaves "{{ RUNPOD_SECRET_x }}" as it is when that secret does not exist."""
+
+    def ask(self, **tokens):
+        """What curl was asked for, with these tokens on the pod, and what was said."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "bin").mkdir()
+            curl = base / "bin" / "curl"
+            curl.write_text(f'#!/bin/bash\nprintf "%s\\n" "$@" >> {base}/asked\nexit 22\n')
+            curl.chmod(0o755)
+            for name in ("aria2c", "python3"):   # neither downloads here
+                (base / "bin" / name).write_text("#!/bin/bash\nexit 1\n")
+                (base / "bin" / name).chmod(0o755)
+            config = base / "config.json"
+            config.write_text(json.dumps({"schemaVersion": 1, "nodes": [], "models": [
+                {"category": "vae", "url": "https://huggingface.co/a/b/resolve/main/x.safetensors"},
+                {"category": "loras", "url": "https://civitai.com/api/download/models/1", "filename": "y.safetensors"}]}))
+            env = {**os.environ, "PATH": f"{base}/bin:{os.environ['PATH']}", "CONFIG": str(config),
+                   "PROVISION_TARGET": str(base / "workspace"), "COMFY_SCRATCH_DIR": str(base / "scratch"), **tokens}
+            done = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True)
+            return (base / "asked").read_text(), done.stdout + done.stderr
+
+    def test_the_reference_is_not_sent_as_a_token(self):
+        asked, said = self.ask(HF_TOKEN="{{ RUNPOD_SECRET_HF_TOKEN }}", CIVITAI_TOKEN="{{ RUNPOD_SECRET_CIVITAI_TOKEN }}")
+        self.assertIn("https://civitai.com/api/download/models/1", asked)
+        self.assertNotIn("RUNPOD_SECRET", asked)
+        self.assertNotIn("Bearer", asked)
+        for name in ("HF_TOKEN", "CIVITAI_TOKEN"):
+            self.assertIn(f"{name} is '{{{{ RUNPOD_SECRET_{name} }}}}': Runpod did not find that secret", said)
+
+    def test_a_token_is_sent(self):
+        asked, said = self.ask(HF_TOKEN="hf_x", CIVITAI_TOKEN="civ")
+        self.assertIn("Bearer hf_x", asked)
+        self.assertIn("token=civ", asked)
+        self.assertNotIn("did not find", said)
+
+
 class RequirementsTest(unittest.TestCase):
     """`requirements: false` on a node: its requirements.txt is never installed."""
 

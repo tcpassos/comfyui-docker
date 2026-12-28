@@ -36,6 +36,15 @@ ok()   { echo -e "${C_GREEN}[+]${C_RESET} $*"; }
 warn() { echo -e "${C_YELLOW}[!]${C_RESET} $*"; }
 err()  { echo -e "${C_RED}[-]${C_RESET} $*" >&2; }
 
+# Runpod leaves the reference as it is when the secret does not exist: sent as a token, it
+# would make even a public download fail.
+for name in HF_TOKEN CIVITAI_TOKEN; do
+    if [[ "${!name}" == *"{{"* ]]; then
+        warn "$name is '${!name}': Runpod did not find that secret. Going on without it. If a download needs it, create the secret under Runpod > Secrets with that name."
+        printf -v "$name" ''
+    fi
+done
+
 if [[ ! -f "$CONFIG" ]]; then
     err "Missing config.json at $CONFIG"
     exit 1
