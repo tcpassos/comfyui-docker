@@ -397,6 +397,7 @@ comfy-restart
 - **HF 401 / 403, or "is gated" in the log**: the repository asks each account to accept its terms. Open its page (the log names it) signed in with the account of `HF_TOKEN`, accept, and restart the pod. A fine-grained token also needs read access to public gated repositories.
 - **`xformers` warning in logs**: expected (see Build section above). It does not affect generation if you use sageattention in your nodes.
 - **Out of memory / CUDA errors**: confirm the host driver supports CUDA 13 (R580+). The pre-flight check at boot prints the detected driver and aborts early on mismatches; if it didn't fire, the GPU itself may be saturated.
+- **ComfyUI keeps models in VRAM between images**: that way the next image with the same model skips the loading. If another program on the card needs that memory, or ComfyUI is killed for using too much RAM (an older `COMFYUI_VERSION` may not read the container's RAM limit), pass `--disable-smart-memory` as a container argument: ComfyUI then unloads its models after every run, and loads them again for the next one.
 - **Pod boots very fast without downloading anything**: the volume probably has an old `config.json` mounted. Edit `/workspace/config.json` via the Web Terminal and restart.
 
 ## License
