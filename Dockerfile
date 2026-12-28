@@ -16,7 +16,7 @@ FROM ${BASE_IMAGE}
 
 # ----- Build args (editable at build time without rewriting Dockerfile) ------
 # renovate: datasource=github-tags depName=Comfy-Org/ComfyUI
-ARG COMFYUI_VERSION=v0.47.1
+ARG COMFYUI_VERSION=v0.50.0
 ARG INSTALL_SAGE=true
 ENV COMFYUI_VERSION=${COMFYUI_VERSION} \
     COMFYUI_HOME=/opt/ComfyUI \
