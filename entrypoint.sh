@@ -450,14 +450,8 @@ fi
 # custom-node loading (which can take 15-30s).
 ok "Starting ComfyUI on 127.0.0.1:${INTERNAL_PORT}"
 cd "$COMFYUI_HOME"
-# Vast.ai/RunPod containers default to RLIMIT_MEMLOCK=8MB and don't grant
-# IPC_LOCK, so we can't raise it from inside. ComfyUI's "smart memory" mode
-# tries to pin near-all-host-RAM (it reads /proc/meminfo, not the cgroup),
-# then mlock() fails mid-generation (typically at RIFE/IFNet frame
-# interpolation) and the kernel kills the process. --disable-smart-memory
-# falls back to load/unload of models per step and avoids the pinned path.
-# Try to raise memlock first (works on hosts with IPC_LOCK granted, no-op
-# otherwise — never fatal).
+# ComfyUI pins model weights in RAM. Raise the locked-memory limit where the host allows
+# it (never fatal).
 ulimit -l unlimited 2>/dev/null || true
 # A function, so `comfy-restart` can have ComfyUI started again with the same
 # arguments (a custom node installed while it runs loads only at start).
@@ -491,7 +485,6 @@ start_comfyui() {
         --port "$INTERNAL_PORT" \
         --base-directory "$WORKSPACE" \
         --enable-cors-header \
-        --disable-smart-memory \
         "${COMFY_CACHE_ARGS[@]}" \
         "${COMFY_ATTENTION_ARGS[@]}" \
         "$@" &
