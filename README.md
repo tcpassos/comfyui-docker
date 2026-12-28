@@ -14,7 +14,7 @@ Everything heavy ships in the image; what changes per workflow lives in `/worksp
 | `tcpassos/comfyui-cloud:cu130`      | `pytorch/pytorch:2.12.0-cuda13.0-cudnn9-runtime`      | 2.12.0+cu130   | 13.0  | R580+             | `sage-2.2.0-eed55af-torch-2.12.0-cu130-py312` | Explicit CUDA 13 pin. Re-tagged from `:latest` at each release, but not guaranteed to track every `:latest` push. |
 | `tcpassos/comfyui-cloud:cu128`      | `pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime`      | 2.11.0+cu128   | 12.8  | 525.60.13+        | `sage-2.2.0-torch-2.11.0-cu128-py312` | **Retired, frozen since May 2026** (ComfyUI v0.21.1, not rebuilt). Kept only so existing pins keep working; Anima models produce noise on it. On an older-driver host, deploy another pod filtered by CUDA ≥ 13.0. |
 
-Each release is also published under its version (`tcpassos/comfyui-cloud:0.26.1`), which never moves: the one to use for [an image built on top of this one](#building-an-image-on-top-of-this-one).
+Each release is also published under its version (`tcpassos/comfyui-cloud:0.28.0`), which never moves: the one to use for [an image built on top of this one](#building-an-image-on-top-of-this-one).
 
 All maintained tags (`latest`, `cu130`, `bake-v1`) are built from the same Dockerfile on the CUDA 13 base, with the same entrypoint, nginx setup, custom-node provisioning and pre-flight GPU check; they differ only in when they were last re-tagged (`bake-v1` pins the bake contract version). The entrypoint queries [`tcpassos/sage-wheels-linux`](https://github.com/tcpassos/sage-wheels-linux) at boot and pulls the wheel whose `torch-X-cuY-pyZ` tag matches the running container and whose SM matches the detected GPU.
 
