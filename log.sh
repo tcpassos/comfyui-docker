@@ -25,11 +25,16 @@ comfy_log_start() {
 # With an EXIT trap, bash also ends on a TERM that the caller does not handle; without one,
 # PID 1 ignores it, and a container stopped while it installs took those 10 seconds.
 _log_finish() {
-    local jobs
+    local jobs i
     trap '' INT TERM
     jobs=$(jobs -pr)
     exec >/dev/null 2>&1
     # shellcheck disable=SC2086  # one PID per word
     [[ -n "$jobs" ]] && kill -TERM $jobs
-    timeout 5 tail -s 0.1 --pid="$_log_tee" -f /dev/null
+    # Not `timeout 5 tail --pid`: they inherit the ignored TERM, and some versions of
+    # timeout then never end tail.
+    for (( i = 0; i < 50; i++ )); do
+        kill -0 "$_log_tee" || return 0
+        sleep 0.1
+    done
 }

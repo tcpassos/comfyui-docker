@@ -60,6 +60,7 @@ class LogTest(unittest.TestCase):
         code, out, took = self.run_it(
             "(trap '' TERM; exec sleep 60) & sleep 0.3; echo the reason; exit 1")
         self.assertEqual((code, out), (1, "the reason\n"))
+        self.assertGreater(took, 4)
         self.assertLess(took, 9)
 
     def test_a_stopped_container_keeps_them_too(self):
