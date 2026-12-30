@@ -72,6 +72,7 @@ RUN uv pip install --system -r "${COMFYUI_HOME}/requirements.txt" \
 #     with PROVISION_TARGET=/opt/preinstalled to pre-populate the image.
 COPY entrypoint.sh /usr/local/bin/comfy-entrypoint
 COPY provision.sh /usr/local/bin/comfy-provision
+COPY log.sh /usr/local/lib/comfy-log.sh
 COPY storage.sh /usr/local/lib/comfy-storage.sh
 COPY config.sh /usr/local/lib/comfy-config.sh
 COPY auth.sh /usr/local/lib/comfy-auth.sh
@@ -91,6 +92,7 @@ RUN sed -i 's/\r$//' /usr/local/bin/comfy-entrypoint \
                      /usr/local/bin/comfy-merge-preinstalled \
                      /usr/local/bin/comfy-restart \
                      /usr/local/bin/comfy-model-cache \
+                     /usr/local/lib/comfy-log.sh \
                      /usr/local/lib/comfy-storage.sh \
                      /usr/local/lib/comfy-config.sh \
                      /usr/local/lib/comfy-auth.sh \
