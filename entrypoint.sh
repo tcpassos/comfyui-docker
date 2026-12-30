@@ -21,8 +21,9 @@ source /usr/local/lib/comfy-storage.sh
 # Survives reboots in the persistent volume.
 # fd 3 is the container's own output (Runpod's Logs), without the file: ComfyUI's
 # link, which carries its token, is printed there only, never on the volume.
-exec 3>&1
-exec > >(tee -a "$WORKSPACE/comfyforge-boot.log") 2>&1
+# shellcheck source=log.sh
+source /usr/local/lib/comfy-log.sh
+comfy_log_start "$WORKSPACE/comfyforge-boot.log"
 COMFYUI_HOME="${COMFYUI_HOME:-/opt/ComfyUI}"
 CONFIG="${WORKSPACE}/config.json"
 PORT="${COMFYUI_PORT:-8188}"

@@ -23,6 +23,20 @@ fail() {
     exit 1
 }
 
+# A start that stops early says why in the container's log.
+said=0
+for _ in 1 2 3 4 5; do
+    docker run --name "$NAME" -e COMFYUI_AUTH_MODE=x ${DOCKER_ARGS:-} "$IMAGE" --cpu >"$LOG" 2>&1 \
+        && fail "it started with COMFYUI_AUTH_MODE=x"
+    # Read whole first: with pipefail, grep -q would end docker logs early.
+    said_now="$(docker logs "$NAME" 2>&1)" \
+        || { cat "$LOG" >&2; echo "FAIL docker could not create the container" >&2; exit 1; }
+    [[ "$said_now" == *"COMFYUI_AUTH_MODE must be"* ]] && said=$((said + 1))
+    docker rm "$NAME" >/dev/null
+done
+(( said == 5 )) || { echo "FAIL the reason of a failed start was in the log $said times in 5" >&2; exit 1; }
+echo "A failed start says why"
+
 # The nodes of every package, none of their models.
 jq -s '{schemaVersion: 1, nodes: (map(.nodes // []) | add | unique),
         models: [], workflows: []}' "$ARTHOUSE"/models/*/comfyforge.json > "$WORK/config.json"
@@ -54,3 +68,13 @@ fi
 
 uv run --project "$ARTHOUSE" --frozen python "$ARTHOUSE/scripts/check_comfyui.py" "$URL" \
     || fail "arthouse does not fit this ComfyUI (see above the boot log)"
+
+# When ComfyUI ends, the container ends soon after: nothing left behind holds its log.
+docker exec "$NAME" sh -c 'kill -KILL "$(cat /run/comfyui.pid)"' || true   # it may end first
+for _ in $(seq 1 6); do
+    [[ "$(docker inspect -f '{{.State.Running}}' "$NAME")" == true ]] || break
+    sleep 0.5
+done
+[[ "$(docker inspect -f '{{.State.Running}}' "$NAME")" == false ]] \
+    || fail "the container was still running 3 seconds after ComfyUI ended: something holds its log (log.sh)"
+echo "The container ends with ComfyUI"
